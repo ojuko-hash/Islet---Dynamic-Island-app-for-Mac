@@ -190,8 +190,9 @@ final class NotchViewModel: ObservableObject {
         case .hud(let kind): return kind.sideWidth
         // Room for the countdown beside the waveform when a timer is on.
         // The two share the right-hand slot (see NotchRootView), to stay clear of the menu bar icons.
-        // Beside a hardware notch the pair needs 10 pt more, or the digits become too small to read.
-        case .media: return notchSize.height + (hasPhysicalNotch && settings.timerEnabled && timer.isActive ? 20 : -2)
+        // Music can stay up for hours, so it hugs the notch: 4 pt edge, 16 pt cover, 2 pt gap.
+        // Beside a hardware notch a countdown needs more, or its digits become too small to read.
+        case .media: return hasPhysicalNotch && settings.timerEnabled && timer.isActive ? 44 : 22
         case .timer, .meeting: return 58
         case .download: return 50
         case .idle, .expanded: return 0
@@ -231,7 +232,7 @@ final class NotchViewModel: ObservableObject {
         // smaller. Wait just inside it, where nothing can show, unless Settings asks for more.
         if flush, rest == n { size = CGSize(width: n.width - 2 * Self.tuck, height: n.height - Self.tuck) }
         let visible = !(mode == .idle && !hasPhysicalNotch && settings.hideIdleNotch && !hovering && !dropTargeted)
-        return NotchLayout(mode: mode, size: size, topRadius: flush ? 0 : 5, bottomRadius: mode == .idle ? 10 : 12,
+        return NotchLayout(mode: mode, size: size, topRadius: flush ? 0 : mode == .media ? 3 : 5, bottomRadius: mode == .idle ? 10 : 12,
                            side: side, visible: visible)
     }
 
