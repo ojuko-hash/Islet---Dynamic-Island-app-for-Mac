@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key><string>Islet</string>
+	<key>CFBundleDisplayName</key><string>Islet</string>
+	<key>CFBundleIdentifier</key><string>app.islet.Islet</string>
+	<key>CFBundleExecutable</key><string>Islet</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+	<key>CFBundleShortVersionString</key><string>1.0</string>
+	<key>CFBundleVersion</key><string>1</string>
+	<key>CFBundleIconFile</key><string>AppIcon</string>
+	<key>LSMinimumSystemVersion</key><string>14.0</string>
+	<key>LSUIElement</key><true/>
+	<key>NSHighResolutionCapable</key><true/>
+	<key>NSCalendarsFullAccessUsageDescription</key><string>Islet shows your upcoming events in the notch.</string>
+	<key>NSCalendarsUsageDescription</key><string>Islet shows your upcoming events in the notch.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key><string>Islet shows a live activity when headphones and other Bluetooth devices connect.</string>
+	<key>NSCameraUsageDescription</key><string>Islet's Mirror shows a camera preview in the notch.</string>
+	<key>NSDesktopFolderUsageDescription</key><string>Islet adds new screenshots to your clipboard history.</string>
+	<key>NSDocumentsFolderUsageDescription</key><string>Islet adds new screenshots to your clipboard history.</string>
+	<key>NSDownloadsFolderUsageDescription</key><string>Islet shows download progress and adds finished downloads to the Shelf.</string>
+	<key>NSLocationUsageDescription</key><string>Islet shows the local weather. Your location is rounded to about 1 km before it is sent to the weather service.</string>
+	<key>NSLocationWhenInUseUsageDescription</key><string>Islet shows the local weather. Your location is rounded to about 1 km before it is sent to the weather service.</string>
+	<key>NSAppleEventsUsageDescription</key><string>Islet fetches album artwork from Music and Spotify.</string>
+</dict>
+</plist>

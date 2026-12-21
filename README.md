@@ -1,0 +1,32 @@
+# Islet: a Dynamic Island for the Mac
+
+A native SwiftUI + AppKit menu bar app that turns the notch into a live, interactive island. On Macs without a notch it draws a matching black island at the top of the screen.
+
+## Features
+| | |
+|---|---|
+| **Now Playing** | Works with any app that reports Now Playing info: Music, Spotify, Safari, Chrome, Brave, Podcasts and more. Shows cover art, a scrubbable progress bar, previous / play-pause / next controls and an equaliser tinted with the artwork colour. While music plays, the collapsed island shows the cover art and the equaliser. |
+| **Calendar** | Week strip plus your next events (EventKit). |
+| **File shelf** | Drag files onto the notch to park them, then drag them back out. Double-click to open. Supports AirDrop, Reveal in Finder and Copy Path. |
+| **Clipboard history** | Your last 30 text clips. Click one to copy it again. Content marked as a password or private is never stored. |
+| **Timer** | Preset and custom countdowns. The time stays beside the notch while it runs. |
+| **Mirror** | Camera preview. The camera turns off when the island closes. |
+| **Live activities** | Volume, charging and low battery, and Bluetooth devices connecting or disconnecting (AirPods, Beats, keyboards…). |
+| **Behaviour** | Opens on hover (adjustable delay) or click, collapses when the pointer leaves, has a pin to keep it open, haptics, launch at login and a Settings window. |
+
+## Build & run
+Requires macOS 14+ and the Xcode Command Line Tools.
+
+```bash
+./build.sh --run              # build ./build/Islet.app and launch it
+./build.sh --install --run    # copy to /Applications and launch
+```
+
+The capsule icon in the menu bar opens Settings, shows or hides the island, and quits the app.
+
+## Notes
+- The app is ad-hoc signed. macOS may ask again for Calendar, Bluetooth and Camera permission after each rebuild.
+- Since macOS 15.4, Now Playing data is only available to Apple-signed processes. Islet loads a small helper library (`Helper/IsletMediaHelper.m`) into `/usr/bin/perl` to read it. That includes the cover art players supply, such as YouTube Music's cover in Brave, Chrome or Safari. If the helper can't load, Islet falls back to an osascript bridge, which can't read browser cover art.
+- If a player provides no cover art, Islet shows the app's icon.
+- On Macs without a notch, the island hides while a full-screen app is showing so it doesn't cover tabs or toolbars.
+- Brightness and keyboard-backlight HUDs are not replaced, because that needs private display APIs.

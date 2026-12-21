@@ -1,0 +1,107 @@
+import SwiftUI
+import ServiceManagement
+
+/// User preferences, persisted in UserDefaults.
+final class AppSettings: ObservableObject {
+    static let shared = AppSettings()
+    private let d = UserDefaults.standard
+
+    // Features
+    @Published var mediaEnabled: Bool { didSet { d.set(mediaEnabled, forKey: "mediaEnabled") } }
+    @Published var calendarEnabled: Bool { didSet { d.set(calendarEnabled, forKey: "calendarEnabled") } }
+    @Published var shelfEnabled: Bool { didSet { d.set(shelfEnabled, forKey: "shelfEnabled") } }
+    @Published var clipboardEnabled: Bool { didSet { d.set(clipboardEnabled, forKey: "clipboardEnabled") } }
+    @Published var clipboardImages: Bool { didSet { d.set(clipboardImages, forKey: "clipboardImages") } }
+    @Published var timerEnabled: Bool { didSet { d.set(timerEnabled, forKey: "timerEnabled") } }
+    @Published var mirrorEnabled: Bool { didSet { d.set(mirrorEnabled, forKey: "mirrorEnabled") } }
+
+    // Live activities
+    @Published var batteryHUD: Bool { didSet { d.set(batteryHUD, forKey: "batteryHUD") } }
+    @Published var volumeHUD: Bool { didSet { d.set(volumeHUD, forKey: "volumeHUD") } }
+    @Published var bluetoothHUD: Bool { didSet { d.set(bluetoothHUD, forKey: "bluetoothHUD") } }
+    @Published var showVisualizer: Bool { didSet { d.set(showVisualizer, forKey: "showVisualizer") } }
+
+    // Behaviour
+    @Published var expandOnHover: Bool { didSet { d.set(expandOnHover, forKey: "expandOnHover") } }
+    @Published var hoverDelay: Double { didSet { d.set(hoverDelay, forKey: "hoverDelay") } }
+    @Published var haptics: Bool { didSet { d.set(haptics, forKey: "haptics") } }
+    @Published var hideIdleNotch: Bool { didSet { d.set(hideIdleNotch, forKey: "hideIdleNotch") } }
+    /// Seconds the last activity (music, timer, alert) stays on the island before it goes idle.
+    @Published var lingerSeconds: Double { didSet { d.set(lingerSeconds, forKey: "lingerSeconds") } }
+
+    // Meeting alerts
+    @Published var meetingAlerts: Bool { didSet { d.set(meetingAlerts, forKey: "meetingAlerts") } }
+    @Published var meetingLeadMinutes: Double { didSet { d.set(meetingLeadMinutes, forKey: "meetingLeadMinutes") } }
+
+    // Downloads
+    @Published var downloadsEnabled: Bool { didSet { d.set(downloadsEnabled, forKey: "downloadsEnabled") } }
+    @Published var downloadsToShelf: Bool { didSet { d.set(downloadsToShelf, forKey: "downloadsToShelf") } }
+
+    // Pomodoro (minutes)
+    @Published var pomodoroFocus: Double { didSet { d.set(pomodoroFocus, forKey: "pomodoroFocus") } }
+    @Published var pomodoroShortBreak: Double { didSet { d.set(pomodoroShortBreak, forKey: "pomodoroShortBreak") } }
+    @Published var pomodoroLongBreak: Double { didSet { d.set(pomodoroLongBreak, forKey: "pomodoroLongBreak") } }
+    @Published var pomodoroRounds: Double { didSet { d.set(pomodoroRounds, forKey: "pomodoroRounds") } }
+    @Published var pomodoroAutoStart: Bool { didSet { d.set(pomodoroAutoStart, forKey: "pomodoroAutoStart") } }
+
+    // Weather
+    @Published var weatherEnabled: Bool { didSet { d.set(weatherEnabled, forKey: "weatherEnabled") } }
+    /// "auto", "c" or "f".
+    @Published var weatherUnit: String { didSet { d.set(weatherUnit, forKey: "weatherUnit") } }
+    /// Empty = use this Mac's location.
+    @Published var weatherCity: String { didSet { d.set(weatherCity, forKey: "weatherCity") } }
+
+    @Published var launchAtLogin: Bool {
+        didSet {
+            guard launchAtLogin != oldValue else { return }
+            do {
+                if launchAtLogin { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+            } catch {
+                NSLog("Islet: launch at login failed: \(error)")
+            }
+        }
+    }
+
+    private init() {
+        d.register(defaults: [
+            "mediaEnabled": true, "calendarEnabled": true, "shelfEnabled": true,
+            "clipboardEnabled": true, "clipboardImages": true, "timerEnabled": true, "mirrorEnabled": true,
+            "batteryHUD": true, "volumeHUD": true, "bluetoothHUD": true, "showVisualizer": true,
+            "expandOnHover": true, "hoverDelay": 0.12, "haptics": true, "hideIdleNotch": false, "lingerSeconds": 8.0,
+            "meetingAlerts": true, "meetingLeadMinutes": 5.0,
+            "downloadsEnabled": true, "downloadsToShelf": true,
+            "pomodoroFocus": 25.0, "pomodoroShortBreak": 5.0, "pomodoroLongBreak": 15.0,
+            "pomodoroRounds": 4.0, "pomodoroAutoStart": true,
+            "weatherEnabled": true, "weatherUnit": "auto", "weatherCity": "",
+        ])
+        mediaEnabled = d.bool(forKey: "mediaEnabled")
+        calendarEnabled = d.bool(forKey: "calendarEnabled")
+        shelfEnabled = d.bool(forKey: "shelfEnabled")
+        clipboardEnabled = d.bool(forKey: "clipboardEnabled")
+        clipboardImages = d.bool(forKey: "clipboardImages")
+        timerEnabled = d.bool(forKey: "timerEnabled")
+        mirrorEnabled = d.bool(forKey: "mirrorEnabled")
+        batteryHUD = d.bool(forKey: "batteryHUD")
+        volumeHUD = d.bool(forKey: "volumeHUD")
+        bluetoothHUD = d.bool(forKey: "bluetoothHUD")
+        showVisualizer = d.bool(forKey: "showVisualizer")
+        expandOnHover = d.bool(forKey: "expandOnHover")
+        hoverDelay = d.double(forKey: "hoverDelay")
+        haptics = d.bool(forKey: "haptics")
+        hideIdleNotch = d.bool(forKey: "hideIdleNotch")
+        lingerSeconds = d.double(forKey: "lingerSeconds")
+        meetingAlerts = d.bool(forKey: "meetingAlerts")
+        meetingLeadMinutes = d.double(forKey: "meetingLeadMinutes")
+        downloadsEnabled = d.bool(forKey: "downloadsEnabled")
+        downloadsToShelf = d.bool(forKey: "downloadsToShelf")
+        pomodoroFocus = d.double(forKey: "pomodoroFocus")
+        pomodoroShortBreak = d.double(forKey: "pomodoroShortBreak")
+        pomodoroLongBreak = d.double(forKey: "pomodoroLongBreak")
+        pomodoroRounds = d.double(forKey: "pomodoroRounds")
+        pomodoroAutoStart = d.bool(forKey: "pomodoroAutoStart")
+        weatherEnabled = d.bool(forKey: "weatherEnabled")
+        weatherUnit = d.string(forKey: "weatherUnit") ?? "auto"
+        weatherCity = d.string(forKey: "weatherCity") ?? ""
+        launchAtLogin = SMAppService.mainApp.status == .enabled
+    }
+}

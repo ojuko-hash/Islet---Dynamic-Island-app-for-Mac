@@ -1,0 +1,296 @@
+import EventKit
+import AppKit
+
+/// `Islet --selftest-clipboard` exercises clipboard capture against a private pasteboard and a
+/// temporary folder (never the user's real clipboard or Desktop) and prints PASS/FAIL lines.
+enum SelfTest {
+    static func clipboard() -> Int32 {
+        var failures = 0
+        func check(_ name: String, _ ok: Bool) { print(ok ? "PASS" : "FAIL", "-", name); if !ok { failures += 1 } }
+        func spin(_ seconds: Double) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+
+        let service = ClipboardService()
+        let pb = NSPasteboard(name: NSPasteboard.Name("islet.selftest.\(UUID().uuidString)"))
+        defer { pb.releaseGlobally() }
+
+        let png = makePNG(width: 300, height: 200)
+
+        pb.clearContents(); pb.setData(png, forType: .png)
+        service.poll(pb); spin(0.8)
+        let img = service.items.first
+        check("copied image (e.g. ⌃⇧⌘4 screenshot) is captured", img?.imageURL != nil && img?.isScreenshot == false)
+        check("image card has a thumbnail and its size (300×200)", img?.thumbnail != nil && img?.pixelSize == CGSize(width: 300, height: 200))
+
+        pb.clearContents(); pb.setData(png, forType: .png)
+        service.poll(pb); spin(0.5)
+        check("same image copied twice is stored once", service.items.filter { $0.imageURL != nil }.count == 1)
+
+        pb.clearContents(); pb.setString("hello from the self-test", forType: .string)
+        service.poll(pb)
+        check("text is still captured", service.items.first?.text == "hello from the self-test")
+
+        let before = service.items.count
+        pb.clearContents()
+        pb.setString("file:///tmp/x.png", forType: .fileURL)
+        pb.setData(png, forType: .tiff)
+        service.poll(pb); spin(0.5)
+        check("Finder file copy (file URL + icon image) is not added as an image", service.items.count == before)
+
+        pb.clearContents()
+        pb.setString("hunter2", forType: .string)
+        pb.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
+        service.poll(pb)
+        check("password-manager copies are ignored", !service.items.contains { $0.text == "hunter2" })
+
+        // Screenshot folder watching, in a temporary folder.
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("islet-selftest-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        service.startScreenshotWatcher(folder: folder)
+
+        let plain = folder.appendingPathComponent("not a screenshot.png")
+        try? png.write(to: plain)
+        spin(1.0)
+        check("ordinary image saved to the folder is ignored", !service.items.contains { $0.imageURL == plain })
+
+        let shot = folder.appendingPathComponent("Screenshot test.png")
+        try? png.write(to: shot)
+        let flag = try! PropertyListSerialization.data(fromPropertyList: true, format: .binary, options: 0)
+        _ = flag.withUnsafeBytes { setxattr(shot.path, "com.apple.metadata:kMDItemIsScreenCapture", $0.baseAddress, flag.count, 0, 0) }
+        // Touch the folder so the watcher fires after the tag is set (macOS sets it before the final rename).
+        let final = folder.appendingPathComponent("Screenshot 2026-11-26 at 10.00.00.png")
+        try? FileManager.default.moveItem(at: shot, to: final)
+        spin(1.2)
+        let s = service.items.first
+        check("new screenshot in the screenshot folder is added", s?.imageURL?.resolvingSymlinksInPath() == final.resolvingSymlinksInPath() && s?.isScreenshot == true)
+        check("screenshot card shows its size", s?.pixelSize == CGSize(width: 300, height: 200))
+
+        service.remove(s!)
+        check("removing a screenshot from history keeps the file", FileManager.default.fileExists(atPath: final.path))
+        let cached = service.items.first { $0.imageURL != nil }?.imageURL
+        service.clear()
+        check("clearing history deletes Islet's cached copies", cached.map { !FileManager.default.fileExists(atPath: $0.path) } ?? false)
+
+        print(failures == 0 ? "all passed" : "\(failures) failed")
+        return failures == 0 ? 0 : 1
+    }
+
+    private static func makePNG(width: Int, height: Int) -> Data {
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8,
+                                   samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                                   bytesPerRow: 0, bitsPerPixel: 0)!
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        NSColor.systemPurple.setFill(); NSRect(x: 0, y: 0, width: width, height: height).fill()
+        NSGraphicsContext.restoreGraphicsState()
+        return rep.representation(using: .png, properties: [:])!
+    }
+}
+
+extension SelfTest {
+    /// `Islet --selftest-linger`: checks that the last activity stays on the island for the
+    /// linger time, then goes idle.
+    static func linger() -> Int32 {
+        var failures = 0
+        func check(_ name: String, _ ok: Bool) { print(ok ? "PASS" : "FAIL", "-", name); if !ok { failures += 1 } }
+        func spin(_ seconds: Double) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+
+        let settings = AppSettings.shared
+        let saved = settings.lingerSeconds
+        defer { settings.lingerSeconds = saved }
+        settings.lingerSeconds = 1
+
+        let media = NowPlayingService(), timer = TimerService()
+        let vm = NotchViewModel(settings: settings, media: media, timer: timer)
+        func mode() -> NotchLayout.Mode { vm.layout().mode }
+
+        media.preview(title: "Song", artist: "Artist", playing: true); spin(0.1)
+        check("playing music shows the music activity", mode() == .media)
+        media.preview(title: "Song", artist: "Artist", playing: false); spin(0.1)
+        check("after pausing, the music activity stays on screen", mode() == .media)
+        spin(1.2)
+        check("…then goes idle once the linger time passes", mode() == .idle)
+
+        vm.showHUD(.volume(level: 0.4, muted: false), duration: 0.2); spin(0.4)
+        check("a volume alert stays after its own timeout", mode() == .hud(.volume(level: 0.4, muted: false)))
+        spin(1.0)
+        check("…then goes idle", mode() == .idle)
+
+        vm.showHUD(.power(level: 80, pluggedIn: true), duration: 0.1); spin(0.3)
+        vm.expand(); vm.collapse()
+        check("opening the island clears the lingering activity", mode() == .idle)
+
+        media.preview(title: "Song", artist: "Artist", playing: true); spin(0.1)
+        media.preview(title: "", artist: "", playing: false); spin(0.1)
+        check("closing the player (no track left) doesn't linger", mode() == .idle)
+
+        settings.lingerSeconds = 0
+        media.preview(title: "Song", artist: "Artist", playing: true); spin(0.1)
+        media.preview(title: "Song", artist: "Artist", playing: false); spin(0.1)
+        check("with linger set to Off, pausing goes idle right away", mode() == .idle)
+
+        settings.lingerSeconds = 1
+        media.preview(title: "Song", artist: "Artist", playing: true); spin(0.1)
+        media.preview(title: "Song", artist: "Artist", playing: false); spin(0.5)
+        media.preview(title: "Song", artist: "Artist", playing: true); spin(0.8)
+        check("resuming during the linger keeps the music activity live", mode() == .media)
+
+        print(failures == 0 ? "all passed" : "\(failures) failed")
+        return failures == 0 ? 0 : 1
+    }
+}
+
+
+extension SelfTest {
+    /// `Islet --selftest-features`: meeting alerts, Pomodoro, downloads and weather.
+    static func features() -> Int32 {
+        var failures = 0
+        func check(_ name: String, _ ok: Bool) { print(ok ? "PASS" : "FAIL", "-", name); if !ok { failures += 1 } }
+        func spin(_ seconds: Double) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+        let settings = AppSettings.shared
+
+        // ── Meeting links
+        print("— Meetings")
+        check("Zoom link in notes", MeetingLinks.find(in: ["Join: https://us02web.zoom.us/j/8123456789?pwd=abc)."])?.absoluteString
+              == "https://us02web.zoom.us/j/8123456789?pwd=abc")
+        check("Google Meet link in location", MeetingLinks.find(in: ["https://meet.google.com/abc-defg-hij"]) != nil)
+        check("Teams link", MeetingLinks.find(in: ["<https://teams.microsoft.com/l/meetup-join/19%3ameeting_x/0?context=1>"]) != nil)
+        check("Webex link", MeetingLinks.find(in: ["https://acme.webex.com/meet/jane"]) != nil)
+        check("ordinary links are not meetings", MeetingLinks.find(in: ["Agenda: https://docs.google.com/document/d/1"]) == nil)
+
+        // ── Meeting alerts
+        let savedLead = settings.meetingLeadMinutes, savedAlerts = settings.meetingAlerts
+        defer { settings.meetingLeadMinutes = savedLead; settings.meetingAlerts = savedAlerts }
+        settings.meetingAlerts = true
+        settings.meetingLeadMinutes = 5
+        let store = EKEventStore()
+        let base = Date()
+        func event(_ title: String, startsIn minutes: Double, allDay: Bool = false) -> EKEvent {
+            let e = EKEvent(eventStore: store)
+            e.title = title
+            e.startDate = base.addingTimeInterval(minutes * 60)
+            e.endDate = e.startDate.addingTimeInterval(30 * 60)
+            e.isAllDay = allDay
+            return e
+        }
+        let calendar = CalendarService()
+        calendar.now = { base }
+        func alert(_ events: [EKEvent]) -> String? { calendar.preview(events); calendar.updateMeetingAlert(); return calendar.meetingAlert?.title }
+        check("meeting in 3 min (lead 5) shows", alert([event("Standup", startsIn: 3)]) == "Standup")
+        check("meeting in 20 min doesn't show yet", alert([event("Later", startsIn: 20)]) == nil)
+        check("meeting that started 3 min ago still shows", alert([event("Running", startsIn: -3)]) == "Running")
+        check("meeting that started 10 min ago doesn't", alert([event("Old", startsIn: -10)]) == nil)
+        check("all-day events never alert", alert([event("Holiday", startsIn: 2, allDay: true)]) == nil)
+        check("the soonest meeting wins", alert([event("B", startsIn: 4), event("A", startsIn: 1)]) == "A")
+        settings.meetingAlerts = false
+        check("turning alerts off hides them", alert([event("Standup", startsIn: 3)]) == nil)
+        settings.meetingAlerts = true
+
+        let media = NowPlayingService(), downloads = DownloadService()
+        let timer = TimerService()
+        let vm = NotchViewModel(settings: settings, media: media, timer: timer, calendar: calendar, downloads: downloads)
+        _ = alert([event("Standup", startsIn: 3)])
+        media.preview(title: "Song", artist: "A", playing: true)
+        check("a meeting alert takes the island over music", vm.layout().mode == .meeting)
+
+        // ── Pomodoro
+        print("— Pomodoro")
+        let saved = (settings.pomodoroRounds, settings.pomodoroAutoStart)
+        defer { settings.pomodoroRounds = saved.0; settings.pomodoroAutoStart = saved.1 }
+        settings.pomodoroRounds = 3
+        settings.pomodoroAutoStart = true
+        let savedMode = UserDefaults.standard.string(forKey: "timerMode")
+        defer { UserDefaults.standard.set(savedMode, forKey: "timerMode") }
+        let pomo = TimerService()
+        var announced: [TimerService.Phase] = []
+        pomo.onPhaseChange = { announced.append($0) }
+        pomo.setMode(.pomodoro)
+        check("starts on Focus at the focus length", pomo.phase == .focus && pomo.total == settings.pomodoroFocus * 60)
+        pomo.start(); pomo._finishPhaseForTesting()
+        check("focus done → short break, 1 session counted, break auto-starts",
+              pomo.phase == .shortBreak && pomo.completedFocus == 1 && pomo.isRunning)
+        pomo._finishPhaseForTesting()
+        check("break done → focus", pomo.phase == .focus)
+        pomo._finishPhaseForTesting(); pomo._finishPhaseForTesting()   // focus #2, break
+        pomo._finishPhaseForTesting()                                  // focus #3 → long break
+        check("after 3 sessions → long break", pomo.phase == .longBreak && pomo.completedFocus == 3)
+        pomo._finishPhaseForTesting()
+        check("long break done → focus, cycle restarts", pomo.phase == .focus && pomo.completedFocus == 0)
+        pomo.skip()
+        check("skipping focus doesn't count a session", pomo.phase == .shortBreak && pomo.completedFocus == 0)
+        check("every phase change was announced", announced == [.shortBreak, .focus, .shortBreak, .focus, .longBreak, .focus, .shortBreak])
+        pomo.pause(); pomo.reset()
+        check("reset at the start of a phase restarts the cycle", pomo.phase == .focus && pomo.completedFocus == 0)
+        settings.pomodoroAutoStart = false
+        pomo.start(); pomo._finishPhaseForTesting()
+        check("with auto-start off, the break waits", pomo.phase == .shortBreak && !pomo.isRunning)
+        pomo.set(minutes: 10)
+        check("picking a timer preset switches back to the plain timer", pomo.mode == .timer && pomo.total == 600)
+
+        // ── Downloads (temporary folder, fake browser download)
+        print("— Downloads")
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("islet-dl-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var finished: [String] = []
+        downloads.onFinish = { finished.append($0.lastPathComponent) }
+        downloads.start(folder: folder)
+        spin(0.3)
+
+        func fakeDownload(_ name: String) -> (Progress, URL) {
+            let temp = folder.appendingPathComponent(name + ".crdownload")
+            FileManager.default.createFile(atPath: temp.path, contents: Data("x".utf8))
+            let p = Progress(totalUnitCount: 100)
+            p.kind = .file
+            p.fileOperationKind = .downloading
+            p.fileURL = temp
+            p.publish()
+            return (p, temp)
+        }
+        let (p1, temp1) = fakeDownload("report.pdf")
+        spin(0.8)
+        check("a new download is picked up", downloads.items.first?.name == "report.pdf")
+        p1.completedUnitCount = 42
+        spin(0.5)
+        check("progress is tracked (42%)", Int((downloads.items.first?.fraction ?? 0) * 100) == 42)
+        check("a meeting alert still outranks the download", vm.liveMode() == .meeting)
+        _ = alert([])   // no meeting
+        check("…without a meeting, the island shows the download (over music)", vm.liveMode() == .download)
+        p1.completedUnitCount = 100
+        try? FileManager.default.moveItem(at: temp1, to: folder.appendingPathComponent("report.pdf"))
+        p1.unpublish()
+        spin(1.4)
+        check("finishing announces the final file name", finished == ["report.pdf"])
+        check("finished downloads leave the list", downloads.items.isEmpty)
+
+        let (p2, temp2) = fakeDownload("movie.mov")
+        spin(0.8)
+        p2.completedUnitCount = 10
+        try? FileManager.default.removeItem(at: temp2)
+        p2.unpublish()
+        spin(1.4)
+        check("a cancelled download isn't announced", finished == ["report.pdf"])
+        downloads.stop()
+
+        // ── Weather
+        print("— Weather")
+        let fixture = #"{"current":{"temperature_2m":23.6,"weather_code":2,"is_day":1},"daily":{"temperature_2m_max":[27.2],"temperature_2m_min":[18.9]}}"#
+        let w = WeatherService.parse(Data(fixture.utf8), place: "Testville", fahrenheit: false)
+        check("forecast parses (24°, partly cloudy, H 27 L 19)",
+              w?.temperatureText == "24°" && w?.summary == "Partly cloudy" && w?.rangeText == "H 27°  L 19°" && w?.symbol == "cloud.sun.fill")
+        let url = WeatherService.forecastURL(latitude: 6.524379, longitude: 3.379206, fahrenheit: false).absoluteString
+        check("coordinates are rounded to 2 decimals before sending", url.contains("latitude=6.52&") && url.contains("longitude=3.38&"))
+        // Live request for a fixed public location (central London), not the user's.
+        var live: WeatherService.Conditions?
+        let sem = DispatchSemaphore(value: 0)
+        URLSession.shared.dataTask(with: WeatherService.forecastURL(latitude: 51.51, longitude: -0.13, fahrenheit: false)) { data, _, _ in
+            live = data.flatMap { WeatherService.parse($0, place: "London", fahrenheit: false) }
+            sem.signal()
+        }.resume()
+        _ = sem.wait(timeout: .now() + 15)
+        check("live Open-Meteo request works (London: \(live.map { "\($0.temperatureText) \($0.summary)" } ?? "no data"))", live != nil)
+
+        print(failures == 0 ? "all passed" : "\(failures) failed")
+        return failures == 0 ? 0 : 1
+    }
+}

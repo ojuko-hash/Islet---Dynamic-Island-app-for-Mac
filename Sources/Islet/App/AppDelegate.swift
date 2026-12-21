@@ -1,0 +1,168 @@
+import AppKit
+import SwiftUI
+import Combine
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    let settings = AppSettings.shared
+    let media = NowPlayingService()
+    let timer = TimerService()
+    let battery = BatteryService()
+    let volume = VolumeService()
+    let bluetooth = BluetoothService()
+    let calendar = CalendarService()
+    let shelf = ShelfStore()
+    let clipboard = ClipboardService()
+    let camera = CameraManager()
+    let downloads = DownloadService()
+    let weather = WeatherService()
+
+    private var vm: NotchViewModel!
+    private var notch: NotchController!
+    private var statusItem: NSStatusItem!
+    private var settingsWindow: NSWindow?
+    private var bag = Set<AnyCancellable>()
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        vm = NotchViewModel(settings: settings, media: media, timer: timer, calendar: calendar, downloads: downloads)
+
+        let root = NotchRootView(vm: vm)
+            .environmentObject(settings)
+            .environmentObject(media)
+            .environmentObject(timer)
+            .environmentObject(battery)
+            .environmentObject(calendar)
+            .environmentObject(shelf)
+            .environmentObject(clipboard)
+            .environmentObject(camera)
+            .environmentObject(downloads)
+            .environmentObject(weather)
+        notch = NotchController(vm: vm, rootView: AnyView(root))
+
+        wireLiveActivities()
+        bindFeatureToggles()
+        battery.start()
+        volume.start()
+        setupStatusItem()
+
+        if !UserDefaults.standard.bool(forKey: "didOnboard") {
+            UserDefaults.standard.set(true, forKey: "didOnboard")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { self.vm.expand(to: .home) }
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        media.stop()
+        camera.stop()
+    }
+
+    // MARK: Wiring
+
+    private func wireLiveActivities() {
+        battery.onEvent = { [weak self] kind in
+            guard let self, self.settings.batteryHUD else { return }
+            self.vm.showHUD(kind, duration: 2.6)
+        }
+        volume.onChange = { [weak self] in
+            guard let self, self.settings.volumeHUD else { return }
+            self.vm.showHUD(.volume(level: self.volume.volume, muted: self.volume.muted), duration: 1.6)
+        }
+        bluetooth.onEvent = { [weak self] kind in
+            guard let self, self.settings.bluetoothHUD else { return }
+            self.vm.showHUD(kind, duration: 3)
+        }
+        timer.onFinish = { [weak self] in
+            NSSound(named: "Glass")?.play()
+            self?.vm.showHUD(.timerDone, duration: 5)
+        }
+        timer.onPhaseChange = { [weak self] phase in
+            NSSound(named: phase.isBreak ? "Glass" : "Hero")?.play()
+            self?.vm.showHUD(.pomodoro(phase), duration: 4)
+        }
+        downloads.onFinish = { [weak self] url in
+            guard let self else { return }
+            if self.settings.downloadsToShelf && self.settings.shelfEnabled { self.shelf.add([url]) }
+            self.vm.showHUD(.downloadDone(name: url.lastPathComponent), duration: 3.5)
+        }
+    }
+
+    private func bindFeatureToggles() {
+        settings.$mediaEnabled.removeDuplicates().sink { [weak self] on in
+            on ? self?.media.start() : self?.media.stop()
+        }.store(in: &bag)
+        settings.$clipboardEnabled.removeDuplicates().sink { [weak self] on in
+            on ? self?.clipboard.start() : self?.clipboard.stop()
+        }.store(in: &bag)
+        // Meeting alerts read the calendar too, so start it for either feature.
+        settings.$calendarEnabled.combineLatest(settings.$meetingAlerts)
+            .map { $0 || $1 }.removeDuplicates().filter { $0 }
+            .sink { [weak self] _ in self?.calendar.start() }.store(in: &bag)
+        settings.$meetingAlerts.combineLatest(settings.$meetingLeadMinutes)
+            .debounce(for: .milliseconds(200), scheduler: RunLoop.main)
+            .sink { [weak self] _ in self?.calendar.updateMeetingAlert() }.store(in: &bag)
+        settings.$downloadsEnabled.removeDuplicates().sink { [weak self] on in
+            on ? self?.downloads.start() : self?.downloads.stop()
+        }.store(in: &bag)
+        settings.$weatherEnabled.removeDuplicates().sink { [weak self] on in
+            on ? self?.weather.start() : self?.weather.stop()
+        }.store(in: &bag)
+        settings.$weatherCity.combineLatest(settings.$weatherUnit).dropFirst()
+            .debounce(for: .seconds(1), scheduler: RunLoop.main)
+            .sink { [weak self] _ in self?.weather.refresh(force: true) }.store(in: &bag)
+        settings.$pomodoroFocus.combineLatest(settings.$pomodoroShortBreak, settings.$pomodoroLongBreak)
+            .dropFirst()
+            .sink { [weak self] _ in DispatchQueue.main.async { self?.timer.settingsChanged() } }.store(in: &bag)
+        settings.$bluetoothHUD.removeDuplicates().filter { $0 }.sink { [weak self] _ in
+            self?.bluetooth.start()
+        }.store(in: &bag)
+        // Any toggle can change which tabs exist → refresh the island.
+        settings.objectWillChange.sink { [weak self] _ in
+            DispatchQueue.main.async { self?.vm.objectWillChange.send() }
+        }.store(in: &bag)
+    }
+
+    // MARK: Menu bar item
+
+    private func setupStatusItem() {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        statusItem.button?.image = NSImage(systemSymbolName: "capsule.fill", accessibilityDescription: "Islet")
+        statusItem.button?.image?.isTemplate = true
+
+        let menu = NSMenu()
+        menu.addItem(withTitle: "Open Island", action: #selector(openIsland), keyEquivalent: "").target = self
+        let toggle = menu.addItem(withTitle: "Hide Island", action: #selector(toggleIsland(_:)), keyEquivalent: "")
+        toggle.target = self
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: ",").target = self
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Quit Islet", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        statusItem.menu = menu
+    }
+
+    @objc private func openIsland() {
+        if !notch.isVisible { notch.setVisible(true) }
+        vm.pinned = false
+        vm.expand()
+    }
+
+    @objc private func toggleIsland(_ sender: NSMenuItem) {
+        let show = !notch.isVisible
+        notch.setVisible(show)
+        sender.title = show ? "Hide Island" : "Show Island"
+    }
+
+    @objc func showSettings() {
+        if settingsWindow == nil {
+            let host = NSHostingController(rootView: SettingsView().environmentObject(settings))
+            let window = NSWindow(contentViewController: host)
+            window.title = "Islet Settings"
+            window.styleMask = [.titled, .closable, .fullSizeContentView]
+            window.titlebarAppearsTransparent = true
+            window.isReleasedWhenClosed = false
+            window.center()
+            settingsWindow = window
+        }
+        vm.collapse()
+        NSApp.activate(ignoringOtherApps: true)
+        settingsWindow?.makeKeyAndOrderFront(nil)
+    }
+}

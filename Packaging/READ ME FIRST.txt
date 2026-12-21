@@ -1,0 +1,32 @@
+Islet — a Dynamic Island for your Mac
+=====================================
+
+INSTALL
+1. Drag Islet into the Applications folder (in this window).
+2. Open Applications and double-click Islet.
+
+FIRST LAUNCH — "Islet can't be opened" / "Apple could not verify…"
+Islet isn't distributed through the App Store, so macOS asks you to confirm it once:
+  1. Click Done (or Cancel) on that message.
+  2. Open System Settings › Privacy & Security.
+  3. Scroll down to "Islet was blocked…" and click Open Anyway, then confirm.
+You only need to do this once.
+
+(Alternative, in Terminal:  xattr -dr com.apple.quarantine /Applications/Islet.app )
+
+REQUIREMENTS
+macOS 14 Sonoma or later · Apple Silicon or Intel.
+
+PERMISSIONS (asked the first time each feature is used — allow the ones you want)
+• Calendar — events, meeting alerts and Join buttons
+• Desktop folder — screenshots in the Clipboard tab
+• Downloads folder — download progress
+• Location — local weather (or type a city in Settings instead)
+• Bluetooth — AirPods / device connected alerts
+• Camera — Mirror
+• Automation (Music / Spotify) — album art
+
+USING IT
+• Hover over or click the island at the top of the screen to open it.
+• Drag files onto it to keep them on the Shelf.
+• The capsule icon in the menu bar opens Settings (launch at login, features, Pomodoro, weather…).

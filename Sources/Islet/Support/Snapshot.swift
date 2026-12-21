@@ -1,0 +1,111 @@
+import SwiftUI
+import EventKit
+
+/// `Islet --snapshot <dir>` renders the main island states to PNGs (used for design checks).
+@MainActor enum Snapshot {
+    static func run(to dir: String) {
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let settings = AppSettings.shared
+        let media = NowPlayingService(), timer = TimerService(), battery = BatteryService()
+        let calendar = CalendarService(), shelf = ShelfStore(), clipboard = ClipboardService(), camera = CameraManager()
+        let downloads = DownloadService(), weather = WeatherService()
+        weather.preview(.init(temperature: 23.6, high: 27, low: 19, code: 2, isDay: true, place: "Lagos", unit: "°C"))
+        media.preview(title: "Midnight Drive", artist: "The Night Shift", playing: true)
+        let store = EKEventStore()
+        func event(_ title: String, dayOffset: Int, hour: Int, minutes: Int = 60) -> EKEvent {
+            let e = EKEvent(eventStore: store)
+            let day = Calendar.current.date(byAdding: .day, value: dayOffset, to: Calendar.current.startOfDay(for: .now))!
+            e.title = title
+            e.startDate = Calendar.current.date(byAdding: .hour, value: hour, to: day)!
+            e.endDate = e.startDate.addingTimeInterval(Double(minutes) * 60)
+            return e
+        }
+        func soon(_ title: String, inMinutes m: Double, zoom: Bool) -> EKEvent {
+            let e = EKEvent(eventStore: store)
+            e.title = title
+            e.startDate = Date().addingTimeInterval(m * 60)
+            e.endDate = e.startDate.addingTimeInterval(30 * 60)
+            if zoom { e.notes = "Join Zoom Meeting https://us02web.zoom.us/j/8123456789" }
+            return e
+        }
+        let regularEvents = [soon("Design review", inMinutes: 90, zoom: true), soon("1:1 with Sam", inMinutes: 150, zoom: false),
+                             event("Standup", dayOffset: 1, hour: 9, minutes: 15), event("Dentist", dayOffset: 2, hour: 14)]
+        calendar.preview(regularEvents)
+        clipboard.copyPreview(["npm run dev", "https://example.com/some/long/link", "Meeting notes: ship v1 on Friday"])
+
+        func shot(_ name: String, _ configure: (NotchViewModel) -> Void) {
+            let vm = NotchViewModel(settings: settings, media: media, timer: timer, calendar: calendar, downloads: downloads)
+            vm.notchSize = CGSize(width: 186, height: 32)
+            configure(vm)
+            let view = ZStack(alignment: .top) {
+                LinearGradient(colors: [Color(white: 0.85), Color(white: 0.7)], startPoint: .top, endPoint: .bottom)
+                Rectangle().fill(Color(white: 0.92)).frame(height: 32)
+                NotchRootView(vm: vm)
+            }
+            .frame(width: 800, height: 300)
+            .environmentObject(settings).environmentObject(media).environmentObject(timer)
+            .environmentObject(battery).environmentObject(calendar).environmentObject(shelf)
+            .environmentObject(clipboard).environmentObject(camera)
+            .environmentObject(downloads).environmentObject(weather)
+            .environment(\.staticBars, true)
+            let r = ImageRenderer(content: view)
+            r.scale = 2
+            if let img = r.nsImage, let tiff = img.tiffRepresentation,
+               let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+                try? png.write(to: URL(fileURLWithPath: "\(dir)/\(name).png"))
+            }
+        }
+        shot("1-idle") { _ in }
+        shot("2-media") { _ in }
+        shot("2-media-h24") { $0.notchSize = CGSize(width: 186, height: 24) }
+        shot("2-media-h37") { $0.notchSize = CGSize(width: 186, height: 37) }
+        shot("3-volume") { $0.hud = .volume(level: 0.6, muted: false) }
+        shot("4-charging") { $0.hud = .power(level: 82, pluggedIn: true) }
+        shot("5-airpods") { $0.hud = .bluetooth(name: "AirPods Pro", connected: true, symbol: "airpodspro") }
+        shot("6-home") { $0.state = .expanded; $0.tab = .home }
+        shot("7-shelf") { $0.state = .expanded; $0.tab = .shelf }
+        shot("8-clipboard") { $0.state = .expanded; $0.tab = .clipboard }
+        shot("9-timer") { $0.state = .expanded; $0.tab = .timer }
+        timer.set(minutes: 25); timer.start()
+        shot("a-media+timer") { _ in }
+        shot("a-media+timer-h24") { $0.notchSize = CGSize(width: 186, height: 24) }
+        shot("a-media+timer-h37") { $0.notchSize = CGSize(width: 186, height: 37) }
+        shot("a-media+timer-notch") { $0.notchSize = CGSize(width: 186, height: 32); $0.hasPhysicalNotch = true }
+        shot("b-home+timer") { $0.state = .expanded; $0.tab = .home }
+        media.preview(title: "", artist: "", playing: false)
+        shot("c-timer-only") { _ in }
+        timer.reset()
+        shot("0-idle-nomedia") { _ in }
+
+        // New features
+        shot("h-home-weather-join") { $0.state = .expanded; $0.tab = .home }
+        calendar.preview(regularEvents + [soon("Product sync", inMinutes: 3, zoom: true)])
+        calendar.updateMeetingAlert()
+        shot("d-meeting") { _ in }
+        shot("d-meeting-notch") { $0.hasPhysicalNotch = true }
+        calendar.preview(regularEvents)
+        calendar.updateMeetingAlert()
+        downloads.preview(fraction: 0.42, name: "Islet-Design-Assets.zip")
+        shot("e-download") { _ in }
+        downloads.preview(fraction: 0.42, name: "x"); downloads.stop()
+        shot("j-hud-download") { $0.hud = .downloadDone(name: "report.pdf") }
+        shot("i-hud-pomodoro") { $0.hud = .pomodoro(.shortBreak) }
+        timer.setMode(.pomodoro); timer.start()
+        shot("f-pomodoro") { _ in }
+        shot("g-timer-pomodoro") { $0.state = .expanded; $0.tab = .timer }
+        timer.pause(); timer.setMode(.timer)
+
+        // Event rows on their own (the calendar list scrolls, which the renderer can't draw).
+        let rows = VStack(alignment: .leading, spacing: 5) {
+            EventRow(event: soon("Design review", inMinutes: 90, zoom: true))
+            EventRow(event: soon("1:1 with Sam", inMinutes: 150, zoom: false))
+        }
+        .padding(12).frame(width: 236).background(Color.black)
+        .environment(\.colorScheme, .dark).foregroundStyle(.white)
+        let r = ImageRenderer(content: rows); r.scale = 2
+        if let img = r.nsImage, let tiff = img.tiffRepresentation,
+           let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+            try? png.write(to: URL(fileURLWithPath: "\(dir)/k-event-rows.png"))
+        }
+    }
+}
