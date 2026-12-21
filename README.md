@@ -1,6 +1,6 @@
 # Islet: a Dynamic Island for the Mac
 
-A native SwiftUI + AppKit menu bar app that turns the notch into a live, interactive island. At rest it waits just inside the notch, whose size it reads from macOS; activities drop into a slim strip below it without getting wider, and the open island grows out of it and returns to it. On displays without a notch it draws a matching black island at the top of the screen.
+A native SwiftUI + AppKit menu bar app that turns the notch into a live, interactive island. At rest it waits just inside the notch, whose size it reads from macOS; activities and the open island grow out of it and return to it. On displays without a notch it draws a matching black island at the top of the screen.
 
 ## Features
 | | |
@@ -9,7 +9,7 @@ A native SwiftUI + AppKit menu bar app that turns the notch into a live, interac
 | **Calendar** | Week strip plus your next events (EventKit). |
 | **File shelf** | Drag files onto the notch to park them, then drag them back out. Double-click to open. Supports AirDrop, Reveal in Finder and Copy Path. |
 | **Clipboard history** | Your last 30 text clips. Click one to copy it again. Content marked as a password or private is never stored. |
-| **Timer** | Preset and custom countdowns. The time stays below the notch while it runs. |
+| **Timer** | Preset and custom countdowns. The time stays beside the notch while it runs. |
 | **Mirror** | Camera preview. The camera turns off when the island closes. |
 | **Live activities** | Volume, charging and low battery, camera or microphone in use, and Bluetooth devices connecting or disconnecting (AirPods, Beats, keyboards…). |
 | **Behaviour** | Opens on hover (adjustable delay) or click, collapses when the pointer leaves, has a pin to keep it open, haptics, island size fine-tuning (±2 pt, never smaller than the notch), Reduce Motion support, launch at login and a Settings window. |
