@@ -1,6 +1,6 @@
 # Islet: a Dynamic Island for the Mac
 
-A native SwiftUI + AppKit menu bar app that turns the notch into a live, interactive island. On Macs without a notch it draws a matching black island at the top of the screen.
+A native SwiftUI + AppKit menu bar app that turns the notch into a live, interactive island. At rest it is exactly the size of the notch, as reported by macOS; activities and the open island grow out of it and return to it. On displays without a notch it draws a matching black island at the top of the screen.
 
 ## Features
 | | |
@@ -11,11 +11,11 @@ A native SwiftUI + AppKit menu bar app that turns the notch into a live, interac
 | **Clipboard history** | Your last 30 text clips. Click one to copy it again. Content marked as a password or private is never stored. |
 | **Timer** | Preset and custom countdowns. The time stays beside the notch while it runs. |
 | **Mirror** | Camera preview. The camera turns off when the island closes. |
-| **Live activities** | Volume, charging and low battery, and Bluetooth devices connecting or disconnecting (AirPods, Beats, keyboards…). |
-| **Behaviour** | Opens on hover (adjustable delay) or click, collapses when the pointer leaves, has a pin to keep it open, haptics, launch at login and a Settings window. |
+| **Live activities** | Volume, charging and low battery, camera or microphone in use, and Bluetooth devices connecting or disconnecting (AirPods, Beats, keyboards…). |
+| **Behaviour** | Opens on hover (adjustable delay) or click, collapses when the pointer leaves, has a pin to keep it open, haptics, island size fine-tuning (±2 pt, never smaller than the notch), Reduce Motion support, launch at login and a Settings window. |
 
 ## Build & run
-Requires macOS 14+ and the Xcode Command Line Tools.
+Requires macOS 14+ and the Xcode Command Line Tools (not Xcode itself; `Scripts/sdk.sh` picks an SDK that works without it).
 
 ```bash
 ./build.sh --run              # build ./build/Islet.app and launch it
@@ -26,7 +26,9 @@ The capsule icon in the menu bar opens Settings, shows or hides the island, and 
 
 ## Notes
 - The app is ad-hoc signed. macOS may ask again for Calendar, Bluetooth and Camera permission after each rebuild.
-- Since macOS 15.4, Now Playing data is only available to Apple-signed processes. Islet loads a small helper library (`Helper/IsletMediaHelper.m`) into `/usr/bin/perl` to read it. That includes the cover art players supply, such as YouTube Music's cover in Brave, Chrome or Safari. If the helper can't load, Islet falls back to an osascript bridge, which can't read browser cover art.
+- Since macOS 15.4, Now Playing data is only available to Apple-signed processes. Islet loads a small helper library (`Helper/IsletMediaHelper.m`) into `/usr/bin/perl` to read it. That includes the cover art players supply, such as YouTube Music's cover in Brave, Chrome or Safari. It waits for change notifications rather than polling. If the helper can't load, Islet falls back to an osascript bridge, which can't read browser cover art.
 - If a player provides no cover art, Islet shows the app's icon.
 - On Macs without a notch, the island hides while a full-screen app is showing so it doesn't cover tabs or toolbars.
 - Brightness and keyboard-backlight HUDs are not replaced, because that needs private display APIs.
+- Camera and microphone activity uses public device properties and needs no permission. macOS doesn't say publicly which app is using them.
+- At rest the only repeating check is the clipboard's change counter (every 1.5 s, paused during sleep), because macOS has no clipboard-changed event.

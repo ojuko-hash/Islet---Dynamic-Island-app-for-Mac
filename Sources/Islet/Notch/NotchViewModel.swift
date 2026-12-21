@@ -76,7 +76,7 @@ final class NotchViewModel: ObservableObject {
     /// Sub-point correction that lines the island up with a notch centred on a half point.
     @Published var centerNudge: CGFloat = 0
 
-    static let expandedWidth: CGFloat = 516
+    static let expandedWidth: CGFloat = 532
     /// Each tab is only as tall as it needs to be.
     static func expandedHeight(for tab: NotchTab) -> CGFloat {
         switch tab {

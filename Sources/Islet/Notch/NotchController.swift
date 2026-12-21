@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import Combine
 
 /// Borderless, non-activating panel that floats above the menu bar on every Space.
 final class NotchPanel: NSPanel {
@@ -29,6 +30,40 @@ final class NotchPanel: NSPanel {
 
 final class NotchHostingView<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+/// An invisible window over the resting island that notices the pointer arriving. macOS does the
+/// tracking, so pointer movement anywhere else on screen never wakes Islet.
+final class HoverWindow: NSPanel {
+    private final class Tracker: NSView {
+        var onMouse: (() -> Void)?
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            trackingAreas.forEach(removeTrackingArea)
+            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                           owner: self))
+        }
+        override func mouseEntered(with event: NSEvent) { onMouse?() }
+        override func mouseExited(with event: NSEvent) { onMouse?() }
+    }
+
+    init(level: NSWindow.Level, behavior: NSWindow.CollectionBehavior, onMouse: @escaping () -> Void) {
+        super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        isOpaque = false
+        backgroundColor = NSColor.black.withAlphaComponent(0.001)   // fully clear windows get no mouse events
+        hasShadow = false
+        isFloatingPanel = true
+        self.level = level
+        collectionBehavior = behavior
+        hidesOnDeactivate = false
+        isReleasedWhenClosed = false
+        animationBehavior = .none
+        let view = Tracker()
+        view.onMouse = onMouse
+        contentView = view
+    }
+    override var canBecomeKey: Bool { false }
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
 
 enum NotchGeometry {
@@ -66,6 +101,10 @@ final class NotchController {
     private let panelSize = CGSize(width: 600, height: 230)
 
     private var monitors: [Any] = []
+    /// Follow the pointer closely only while it's on the island or the island is open.
+    private var moveMonitors: [Any] = []
+    private var hover: HoverWindow!
+    private var layoutWatch: AnyCancellable?
     private var observers: [NSObjectProtocol] = []
     private var safetyTimer: Timer?
     private var expandWork: DispatchWorkItem?
@@ -79,9 +118,15 @@ final class NotchController {
         host.sizingOptions = []
         panel.contentView = host
         panel.ignoresMouseEvents = true
+        hover = HoverWindow(level: NSWindow.Level(rawValue: panel.level.rawValue - 1),
+                            behavior: panel.collectionBehavior) { [weak self] in self?.mouseUpdate(dragging: false) }
         reposition()
+        hover.orderFrontRegardless()
         panel.orderFrontRegardless()
         installMonitors()
+        // The island's outline changes with what it shows; keep the hover area matched to it.
+        layoutWatch = vm.objectWillChange.debounce(for: .milliseconds(50), scheduler: RunLoop.main)
+            .sink { [weak self] _ in self?.updateHoverArea() }
 
         observers.append(NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
@@ -105,7 +150,7 @@ final class NotchController {
     }
 
     deinit {
-        monitors.forEach { NSEvent.removeMonitor($0) }
+        (monitors + moveMonitors).forEach { NSEvent.removeMonitor($0) }
         safetyTimer?.invalidate()
         swipeTimer?.invalidate()
     }
@@ -135,7 +180,9 @@ final class NotchController {
             guard !panel.isVisible || !vm.revealed else { return }
             if !panel.isVisible {
                 vm.revealed = false
+                hover.orderFrontRegardless()
                 panel.orderFrontRegardless()
+                updateHoverArea()
             }
             // Next run-loop pass, so SwiftUI draws the hidden state before animating in.
             DispatchQueue.main.async { [weak self] in
@@ -151,7 +198,7 @@ final class NotchController {
             let work = DispatchWorkItem { [weak self] in
                 guard let self else { return }
                 self.hideWork = nil
-                if !self.shouldShow { self.panel.orderOut(nil) }
+                if !self.shouldShow { self.panel.orderOut(nil); self.hover.orderOut(nil) }
             }
             hideWork = work
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.16, execute: work)
@@ -286,17 +333,18 @@ final class NotchController {
                            width: panelSize.width, height: panelSize.height)
         panel.setFrame(frame, display: true)
         updateFullscreenState()
+        updateHoverArea()
     }
 
     // MARK: - Mouse handling
 
     private func installMonitors() {
-        let moveMask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged]
-        if let g = NSEvent.addGlobalMonitorForEvents(matching: moveMask, handler: { [weak self] e in
-            self?.mouseUpdate(dragging: e.type == .leftMouseDragged)
+        // Drags don't reach tracking areas, so watch those everywhere (they're rare).
+        if let g = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDragged, handler: { [weak self] _ in
+            self?.mouseUpdate(dragging: true)
         }) { monitors.append(g) }
-        if let l = NSEvent.addLocalMonitorForEvents(matching: moveMask, handler: { [weak self] e in
-            self?.mouseUpdate(dragging: e.type == .leftMouseDragged); return e
+        if let l = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDragged, handler: { [weak self] e in
+            self?.mouseUpdate(dragging: true); return e
         }) { monitors.append(l) }
         if let down = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { [weak self] _ in
             self?.globalMouseDown()
@@ -313,10 +361,25 @@ final class NotchController {
             t.tolerance = 0.1
             RunLoop.main.add(t, forMode: .common)
             safetyTimer = t
+            if let g = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved, handler: { [weak self] _ in
+                self?.mouseUpdate(dragging: false)
+            }) { moveMonitors.append(g) }
+            if let l = NSEvent.addLocalMonitorForEvents(matching: .mouseMoved, handler: { [weak self] e in
+                self?.mouseUpdate(dragging: false); return e
+            }) { moveMonitors.append(l) }
         } else if !active, let t = safetyTimer {
             t.invalidate()
             safetyTimer = nil
+            moveMonitors.forEach { NSEvent.removeMonitor($0) }
+            moveMonitors = []
         }
+    }
+
+    private func updateHoverArea() {
+        updateSafetyCheck(active: panel.isVisible && (vm.hovering || vm.isExpanded))
+        guard panel.isVisible, !vm.isExpanded else { return }
+        let r = hitRect()
+        if hover.frame != r { hover.setFrame(r, display: false) }
     }
 
     private func hitRect() -> NSRect {
@@ -337,6 +400,9 @@ final class NotchController {
     }
 
     private func mouseUpdate(dragging: Bool) {
+        // Nearly every mouse event happens far from a closed island: leave at once.
+        if vm.state == .collapsed, !vm.hovering, expandWork == nil, panel.ignoresMouseEvents, safetyTimer == nil,
+           let s = screen, NSEvent.mouseLocation.y < s.frame.maxY - vm.notchSize.height - 12 { return }
         guard panel.isVisible else { updateSafetyCheck(active: false); return }
         defer { updateSafetyCheck(active: vm.hovering || vm.isExpanded) }
         let inside = hitRect().contains(NSEvent.mouseLocation)
