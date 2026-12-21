@@ -221,6 +221,14 @@ extension SelfTest {
         check("at rest the island waits inside the notch, with no flares", hidden())
         still.expand(); still.collapse()
         check("after closing it is inside the notch again", hidden())
+        var widest: CGFloat = 0
+        for kind in [HUDKind.volume(level: 1, muted: false), .bluetooth(name: "AirPods Pro", connected: true, symbol: "airpodspro"),
+                     .downloadDone(name: "report.pdf"), .pomodoro(.focus), .capture(camera: true, mic: true)] {
+            still.hud = kind; still.hovering = true
+            widest = max(widest, still.layout().size.width + 2 * still.layout().topRadius)
+        }
+        check("activities drop below the notch and are never wider than it", widest == g.size.width)
+        still.hud = nil; still.hovering = false
         settings.islandWidthOffset = 2
         check("the size sliders still make it bigger", still.layout().size.width == g.size.width + 2)
         settings.islandWidthOffset = savedSize.0; settings.islandHeightOffset = savedSize.1

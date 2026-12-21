@@ -12,6 +12,15 @@ extension EnvironmentValues {
     }
 }
 
+/// Beside a hardware notch: the notch's height, below which activities are shown.
+private struct DropBelowKey: EnvironmentKey { static let defaultValue: CGFloat? = nil }
+extension EnvironmentValues {
+    var dropBelow: CGFloat? {
+        get { self[DropBelowKey.self] }
+        set { self[DropBelowKey.self] = newValue }
+    }
+}
+
 struct NotchRootView: View {
     @ObservedObject var vm: NotchViewModel
     @EnvironmentObject var settings: AppSettings
@@ -28,9 +37,9 @@ struct NotchRootView: View {
         return opening ? .spring(response: 0.36, dampingFraction: 0.8) : .spring(response: 0.3, dampingFraction: 1)
     }
 
-    /// Side content slides out from behind the notch, and back.
+    /// Activities slide out from behind the notch, and back.
     private var emerge: AnyTransition {
-        reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.6))
+        reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.6, anchor: vm.hasPhysicalNotch ? .top : .center))
     }
 
     private var unfold: AnyTransition {
@@ -90,6 +99,7 @@ struct NotchRootView: View {
         .animation(motion(opening: layout.mode != .idle), value: layout)
         .animation(motion(opening: true), value: vm.tab)
         .environment(\.islandAnimating, vm.revealed)
+        .environment(\.dropBelow, vm.hasPhysicalNotch ? vm.notchSize.height : nil)
         .environment(\.colorScheme, .dark)
         .foregroundStyle(.white)
     }
@@ -105,26 +115,30 @@ struct NotchRootView: View {
         case .media:
             let withTimer = settings.timerEnabled && timer.isActive
             // Music and a timer at once: countdown and waveform side by side on the right, with the
-            // island kept at its music-only size. Without a hardware notch the middle of the island
-            // is free, so the pair can extend into it; with a notch the countdown shrinks to fit.
-            let tight = vm.hasPhysicalNotch
+            // island kept at its music-only size.
+            let below = vm.hasPhysicalNotch
             SideActivity(notchWidth: vm.notchSize.width, height: layout.size.height,
-                         centerGap: withTimer && !tight ? 24 : nil) {
-                ArtworkThumb(size: vm.notchSize.height - 12, corner: 5)
+                         centerGap: withTimer ? 24 : nil) {
+                ArtworkThumb(size: below ? 16 : layout.size.height - 10, corner: below ? 4 : 6)
+                if below, let title = media.info?.title {
+                    Text(title).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.white.opacity(0.85))
+                        .lineLimit(1)
+                }
             } trailing: {
-                HStack(spacing: withTimer && tight ? 3 : 6) {
+                HStack(spacing: 6) {
                     if withTimer {
-                        TimerCountdown(compact: false, shrinkToFit: tight)
+                        TimerCountdown(compact: false, shrinkToFit: false)
                             .transition(.opacity.combined(with: .scale(scale: 0.8, anchor: .trailing)))
                     }
-                    mediaIndicator(compact: withTimer && tight)
+                    mediaIndicator(compact: below)
                 }
             }
             .animation(.spring(response: 0.35, dampingFraction: 0.85), value: withTimer)
             .transition(emerge)
         case .timer:
             SideActivity(notchWidth: vm.notchSize.width, height: layout.size.height) {
-                Image(systemName: timer.symbol).font(.system(size: 13, weight: .bold)).foregroundStyle(timer.tint)
+                Image(systemName: timer.symbol).font(.system(size: vm.hasPhysicalNotch ? 11 : 13, weight: .bold)).foregroundStyle(timer.tint)
+                if vm.hasPhysicalNotch { StripLabel(timer.mode == .pomodoro ? timer.phase.title : "Timer") }
             } trailing: {
                 TimerCountdown(compact: false)
             }
@@ -132,13 +146,13 @@ struct NotchRootView: View {
         case .meeting:
             if let event = vm.calendar?.meetingAlert {
                 MeetingActivity(event: event, notchWidth: vm.notchSize.width, height: layout.size.height,
-                                roomy: !vm.hasPhysicalNotch)
+                                roomy: true)
                     .transition(emerge)
             }
         case .download:
             if let downloads = vm.downloads {
                 DownloadActivity(downloads: downloads, notchWidth: vm.notchSize.width, height: layout.size.height,
-                                 roomy: !vm.hasPhysicalNotch)
+                                 roomy: true)
                     .transition(emerge)
             }
         case .hud(let kind):
@@ -183,7 +197,18 @@ struct NotchRootView: View {
     }
 }
 
-/// Content that sits on either side of the hardware notch.
+/// Quiet label in the strip below the notch.
+struct StripLabel: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View {
+        Text(text).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.white.opacity(0.85))
+            .lineLimit(1).truncationMode(.middle)
+    }
+}
+
+/// One row of activity: in a strip below a hardware notch, or to either side of the middle on
+/// displays without one.
 struct SideActivity<Leading: View, Trailing: View>: View {
     let notchWidth: CGFloat
     let height: CGFloat
@@ -193,10 +218,26 @@ struct SideActivity<Leading: View, Trailing: View>: View {
     @ViewBuilder var leading: Leading
     @ViewBuilder var trailing: Trailing
 
+    @Environment(\.dropBelow) private var dropBelow
+
     var body: some View {
+        if let top = dropBelow {
+            HStack(spacing: 8) {
+                HStack(spacing: 6) { leading }.frame(maxWidth: .infinity, alignment: .leading)
+                trailing.layoutPriority(1)
+            }
+            .padding(.horizontal, 11)
+            .padding(.bottom, 3)
+            .frame(height: NotchViewModel.stripHeight)
+            .padding(.top, top)
+        } else {
+            sides
+        }
+    }
+
+    private var sides: some View {
         HStack(spacing: 0) {
-            leading.frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 7)
-            // The full notch: anything under it would be hidden by the hardware.
+            HStack(spacing: 6) { leading }.frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 7)
             Color.clear.frame(width: centerGap ?? notchWidth)
             trailing.frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 8).padding(.leading, 2)
         }
@@ -208,15 +249,32 @@ struct HUDActivity: View {
     let kind: HUDKind
     let notchWidth: CGFloat
     let height: CGFloat
+    @Environment(\.dropBelow) private var dropBelow
+    private var below: Bool { dropBelow != nil }
 
     var body: some View {
         SideActivity(notchWidth: notchWidth, height: height) {
             Image(systemName: symbol)
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: below ? 11 : 13, weight: .semibold))
                 .foregroundStyle(tint)
                 .contentTransition(.symbolEffect(.replace))
+            if below, let label { StripLabel(label) }
         } trailing: {
             trailing
+        }
+    }
+
+    /// The strip has room to say what the symbol means.
+    private var label: String? {
+        switch kind {
+        case .volume, .pomodoro: nil
+        case .power(_, let plugged): plugged ? "Charging" : "On battery"
+        case .lowBattery: "Low battery"
+        case .bluetooth(let name, _, _): name
+        case .timerDone: "Timer"
+        case .shelf: "Shelf"
+        case .downloadDone(let name): name
+        case .capture(let camera, let mic): camera && mic ? "Camera & mic" : mic ? "Microphone" : "Camera"
         }
     }
 
@@ -229,13 +287,18 @@ struct HUDActivity: View {
                     Capsule().fill(Color.white).frame(width: geo.size.width * CGFloat(muted ? 0 : level))
                 }
             }
-            .frame(width: 44, height: 5)
+            .frame(width: below ? 128 : 44, height: 5)
             .animation(.easeOut(duration: 0.15), value: level)
         case .power(let level, let plugged):
             Text("\(level)%").font(.system(size: 12, weight: .semibold, design: .rounded))
                 .foregroundStyle(plugged ? .green : .white)
         case .lowBattery(let level):
             Text("\(level)%").font(.system(size: 12, weight: .semibold, design: .rounded)).foregroundStyle(.red)
+        case .bluetooth(_, let connected, _) where below:
+            Text(connected ? "Connected" : "Disconnected")
+                .font(.system(size: 10, weight: .medium)).foregroundStyle(connected ? .green : .secondary)
+        case .downloadDone where below:
+            Text("Done").font(.system(size: 10, weight: .medium)).foregroundStyle(.green)
         case .bluetooth(let name, let connected, _):
             VStack(alignment: .trailing, spacing: 0) {
                 Text(name).font(.system(size: 10, weight: .semibold)).lineLimit(1)

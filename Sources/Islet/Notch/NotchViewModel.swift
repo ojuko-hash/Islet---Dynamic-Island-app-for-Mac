@@ -79,6 +79,9 @@ final class NotchViewModel: ObservableObject {
     /// How far inside the hardware notch the resting island waits.
     static let tuck: CGFloat = 4
 
+    /// Height of the strip that drops below a hardware notch.
+    static let stripHeight: CGFloat = 22
+
     static let expandedWidth: CGFloat = 532
     /// Each tab is only as tall as it needs to be.
     static func expandedHeight(for tab: NotchTab) -> CGFloat {
@@ -190,8 +193,7 @@ final class NotchViewModel: ObservableObject {
         case .hud(let kind): return kind.sideWidth
         // Room for the countdown beside the waveform when a timer is on.
         // The two share the right-hand slot (see NotchRootView), to stay clear of the menu bar icons.
-        // Beside a hardware notch the pair needs 10 pt more, or the digits become too small to read.
-        case .media: return notchSize.height + (hasPhysicalNotch && settings.timerEnabled && timer.isActive ? 20 : -2)
+        case .media: return notchSize.height + 8
         case .timer, .meeting: return 58
         case .download: return 50
         case .idle, .expanded: return 0
@@ -224,14 +226,19 @@ final class NotchViewModel: ObservableObject {
         let side = sideWidth(for: mode)
         let rest = restingSize
         let boost: CGFloat = hovering ? 1 : 0
-        var size = CGSize(width: rest.width + side * 2 + boost * 8, height: rest.height + boost * 3)
+        // Beside a hardware notch the closed island is never wider than the notch: activities drop
+        // into a slim strip below it. On other displays they sit to either side of the middle.
+        let drops = hasPhysicalNotch && mode != .idle
+        var size = hasPhysicalNotch
+            ? CGSize(width: rest.width, height: rest.height + (drops ? Self.stripHeight : 0) + boost * 3)
+            : CGSize(width: rest.width + side * 2 + boost * 8, height: rest.height + boost * 3)
         // At rest beside a hardware notch there are no flares: the island is exactly the notch.
         let flush = mode == .idle && hasPhysicalNotch && !hovering
         // macOS reports the notch with a little clearance, so the cut-out itself can be slightly
         // smaller. Wait just inside it, where nothing can show, unless Settings asks for more.
         if flush, rest == n { size = CGSize(width: n.width - 2 * Self.tuck, height: n.height - Self.tuck) }
         let visible = !(mode == .idle && !hasPhysicalNotch && settings.hideIdleNotch && !hovering && !dropTargeted)
-        return NotchLayout(mode: mode, size: size, topRadius: flush ? 0 : 5, bottomRadius: mode == .idle ? 10 : 12,
+        return NotchLayout(mode: mode, size: size, topRadius: hasPhysicalNotch ? 0 : 5, bottomRadius: mode == .idle ? 10 : 12,
                            side: side, visible: visible)
     }
 
