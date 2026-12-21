@@ -19,11 +19,14 @@
 typedef void (*MRGetInfoFn)(dispatch_queue_t, void (^)(NSDictionary *));
 typedef Boolean (*MRSendCommandFn)(int, NSDictionary *);
 typedef void (*MRSetElapsedFn)(double);
+typedef void (*MRRegisterFn)(dispatch_queue_t);
 static MRGetInfoFn MRGetInfo;
 static MRSendCommandFn MRSendCommand;
 static MRSetElapsedFn MRSetElapsed;
 static Class Request;
 static dispatch_semaphore_t Wake;
+/// MediaRemote tells us when something changes, so there is no need to keep asking.
+static BOOL HasEvents;
 
 #define KEY(k) @"kMRMediaRemoteNowPlayingInfo" k
 
@@ -78,7 +81,6 @@ static void Emit(NSDictionary *object) {
 
 static void Loop(void) {
     NSString *lastKey = nil, *lastArtKey = nil;
-    unsigned beat = 0;
     for (;;) {
         @autoreleasepool {
             NSDictionary *info = FetchInfo();
@@ -118,12 +120,16 @@ static void Loop(void) {
                 o[@"art"] = [art base64EncodedStringWithOptions:0];
                 Emit(o);
                 lastKey = key;
-            } else if (![key isEqualToString:lastKey] || (++beat % 10) == 0) {
+            } else if (![key isEqualToString:lastKey]) {
                 Emit(o);
                 lastKey = key;
             }
         }
-        dispatch_semaphore_wait(Wake, dispatch_time(DISPATCH_TIME_NOW, 600 * NSEC_PER_MSEC));
+        // Sleep until MediaRemote reports a change. The long timeout is only a safety net.
+        dispatch_semaphore_wait(Wake, dispatch_time(DISPATCH_TIME_NOW, (HasEvents ? 120 : 1) * (int64_t)NSEC_PER_SEC));
+        // One track change sends a burst of events: let it finish, then read once.
+        usleep(120 * 1000);
+        while (dispatch_semaphore_wait(Wake, DISPATCH_TIME_NOW) == 0) {}
     }
 }
 
@@ -140,6 +146,8 @@ static void ReadCommands(void) {
             MRSendCommand(command, nil);
         } else if (sscanf(line, "seek %lf", &seconds) == 1 && MRSetElapsed) {
             MRSetElapsed(seconds);
+        } else if (strncmp(line, "refresh", 7) == 0) {
+            // Falls through to the wake-up below.
         } else {
             continue;
         }
@@ -163,6 +171,18 @@ __attribute__((constructor)) static void IsletMediaHelperStart(void) {
         if (!MRGetInfo) {
             Emit(@{@"unsupported": @YES});
             _exit(3);
+        }
+        MRRegisterFn Register = (MRRegisterFn)dlsym(mr, "MRMediaRemoteRegisterForNowPlayingNotifications");
+        if (Register) {
+            for (NSString *name in @[@"kMRMediaRemoteNowPlayingInfoDidChangeNotification",
+                                     @"kMRMediaRemoteNowPlayingApplicationIsPlayingDidChangeNotification",
+                                     @"kMRMediaRemoteNowPlayingApplicationDidChangeNotification",
+                                     @"kMRNowPlayingPlaybackQueueChangedNotification"]) {
+                [NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:nil
+                                                            usingBlock:^(NSNotification *n) { dispatch_semaphore_signal(Wake); }];
+            }
+            Register(dispatch_queue_create("islet.mediaremote", DISPATCH_QUEUE_SERIAL));
+            HasEvents = YES;
         }
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ ReadCommands(); });
         Loop();

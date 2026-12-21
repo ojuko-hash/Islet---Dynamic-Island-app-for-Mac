@@ -35,14 +35,15 @@ import EventKit
 
         func shot(_ name: String, _ configure: (NotchViewModel) -> Void) {
             let vm = NotchViewModel(settings: settings, media: media, timer: timer, calendar: calendar, downloads: downloads)
-            vm.notchSize = CGSize(width: 186, height: 32)
+            vm.notchSize = CGSize(width: 179, height: 32)
+            vm.hasPhysicalNotch = true
             configure(vm)
             let view = ZStack(alignment: .top) {
                 LinearGradient(colors: [Color(white: 0.85), Color(white: 0.7)], startPoint: .top, endPoint: .bottom)
                 Rectangle().fill(Color(white: 0.92)).frame(height: 32)
                 NotchRootView(vm: vm)
             }
-            .frame(width: 800, height: 300)
+            .frame(width: 600, height: 230)
             .environmentObject(settings).environmentObject(media).environmentObject(timer)
             .environmentObject(battery).environmentObject(calendar).environmentObject(shelf)
             .environmentObject(clipboard).environmentObject(camera)
@@ -57,20 +58,23 @@ import EventKit
         }
         shot("1-idle") { _ in }
         shot("2-media") { _ in }
-        shot("2-media-h24") { $0.notchSize = CGSize(width: 186, height: 24) }
-        shot("2-media-h37") { $0.notchSize = CGSize(width: 186, height: 37) }
+        shot("2-media-h24") { $0.notchSize = CGSize(width: 179, height: 24) }
+        shot("2-media-h37") { $0.notchSize = CGSize(width: 179, height: 37) }
         shot("3-volume") { $0.hud = .volume(level: 0.6, muted: false) }
         shot("4-charging") { $0.hud = .power(level: 82, pluggedIn: true) }
         shot("5-airpods") { $0.hud = .bluetooth(name: "AirPods Pro", connected: true, symbol: "airpodspro") }
+        shot("5-camera") { $0.hud = .capture(camera: true, mic: true) }
+        shot("5-mic") { $0.hud = .capture(camera: false, mic: true) }
+        shot("5-airpods-pill") { $0.hasPhysicalNotch = false; $0.hud = .bluetooth(name: "AirPods Pro", connected: true, symbol: "airpodspro") }
         shot("6-home") { $0.state = .expanded; $0.tab = .home }
         shot("7-shelf") { $0.state = .expanded; $0.tab = .shelf }
         shot("8-clipboard") { $0.state = .expanded; $0.tab = .clipboard }
         shot("9-timer") { $0.state = .expanded; $0.tab = .timer }
         timer.set(minutes: 25); timer.start()
         shot("a-media+timer") { _ in }
-        shot("a-media+timer-h24") { $0.notchSize = CGSize(width: 186, height: 24) }
-        shot("a-media+timer-h37") { $0.notchSize = CGSize(width: 186, height: 37) }
-        shot("a-media+timer-notch") { $0.notchSize = CGSize(width: 186, height: 32); $0.hasPhysicalNotch = true }
+        shot("a-media+timer-h24") { $0.notchSize = CGSize(width: 179, height: 24) }
+        shot("a-media+timer-h37") { $0.notchSize = CGSize(width: 179, height: 37) }
+        shot("a-media+timer-notch") { $0.notchSize = CGSize(width: 179, height: 32); $0.hasPhysicalNotch = true }
         shot("b-home+timer") { $0.state = .expanded; $0.tab = .home }
         media.preview(title: "", artist: "", playing: false)
         shot("c-timer-only") { _ in }
@@ -81,12 +85,13 @@ import EventKit
         shot("h-home-weather-join") { $0.state = .expanded; $0.tab = .home }
         calendar.preview(regularEvents + [soon("Product sync", inMinutes: 3, zoom: true)])
         calendar.updateMeetingAlert()
-        shot("d-meeting") { _ in }
+        shot("d-meeting") { $0.hasPhysicalNotch = false }
         shot("d-meeting-notch") { $0.hasPhysicalNotch = true }
         calendar.preview(regularEvents)
         calendar.updateMeetingAlert()
         downloads.preview(fraction: 0.42, name: "Islet-Design-Assets.zip")
-        shot("e-download") { _ in }
+        shot("e-download") { $0.hasPhysicalNotch = false }
+        shot("e-download-notch") { _ in }
         downloads.preview(fraction: 0.42, name: "x"); downloads.stop()
         shot("j-hud-download") { $0.hud = .downloadDone(name: "report.pdf") }
         shot("i-hud-pomodoro") { $0.hud = .pomodoro(.shortBreak) }

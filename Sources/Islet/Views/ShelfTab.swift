@@ -7,14 +7,14 @@ struct ShelfTab: View {
 
     var body: some View {
         if shelf.items.isEmpty {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .strokeBorder(Color.white.opacity(vm.dropTargeted ? 0.7 : 0.22),
                               style: StrokeStyle(lineWidth: 1.5, dash: [7, 5]))
-                .background(RoundedRectangle(cornerRadius: 18).fill(Color.white.opacity(vm.dropTargeted ? 0.08 : 0.03)))
+                .background(RoundedRectangle(cornerRadius: 14).fill(Color.white.opacity(vm.dropTargeted ? 0.08 : 0.03)))
                 .overlay(
-                    VStack(spacing: 6) {
+                    VStack(spacing: 4) {
                         Image(systemName: vm.dropTargeted ? "tray.and.arrow.down.fill" : "tray")
-                            .font(.system(size: 26, weight: .medium))
+                            .font(.system(size: 20, weight: .medium))
                             .symbolEffect(.bounce, value: vm.dropTargeted)
                         Text(vm.dropTargeted ? "Release to add" : "Drop files here")
                             .font(.system(size: 13, weight: .semibold))
@@ -32,9 +32,9 @@ struct ShelfTab: View {
                     }
                     .padding(.vertical, 4)
                 }
-                .background(RoundedRectangle(cornerRadius: 16).fill(Color.white.opacity(vm.dropTargeted ? 0.08 : 0.03)))
+                .background(RoundedRectangle(cornerRadius: 14).fill(Color.white.opacity(vm.dropTargeted ? 0.08 : 0.03)))
 
-                VStack(spacing: 8) {
+                VStack(spacing: 5) {
                     ShelfAction(symbol: "airplayaudio", title: "AirDrop") { shelf.airDrop(shelf.items) }
                     ShelfAction(symbol: "folder", title: "Reveal") { shelf.reveal(shelf.items) }
                     ShelfAction(symbol: "trash", title: "Clear") { withAnimation { shelf.clear() } }
@@ -55,7 +55,7 @@ struct ShelfAction: View {
                 Text(title).font(.system(size: 11, weight: .semibold))
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 10).frame(width: 96, height: 30)
+            .padding(.horizontal, 10).frame(width: 90, height: 26)
             .background(RoundedRectangle(cornerRadius: 9).fill(Color.white.opacity(0.09)))
             .contentShape(Rectangle())
         }
@@ -70,11 +70,11 @@ struct ShelfTile: View {
     @State private var hovering = false
 
     var body: some View {
-        VStack(spacing: 5) {
+        VStack(spacing: 4) {
             ZStack(alignment: .topTrailing) {
                 Image(nsImage: thumb ?? NSWorkspace.shared.icon(forFile: url.path))
                     .resizable().aspectRatio(contentMode: .fit)
-                    .frame(width: 58, height: 58)
+                    .frame(width: 44, height: 44)
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 if hovering {
                     Button { withAnimation { shelf.remove(url) } } label: {
@@ -89,9 +89,9 @@ struct ShelfTile: View {
             }
             Text(url.lastPathComponent)
                 .font(.system(size: 10, weight: .medium))
-                .lineLimit(2).multilineTextAlignment(.center)
+                .lineLimit(1)
                 .truncationMode(.middle)
-                .frame(width: 76, height: 26, alignment: .top)
+                .frame(width: 68)
         }
         .padding(6)
         .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(hovering ? 0.1 : 0)))

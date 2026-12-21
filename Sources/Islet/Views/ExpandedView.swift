@@ -21,9 +21,9 @@ struct ExpandedView: View {
             .id(vm.tab)
             .transition(.opacity.combined(with: .offset(y: 6)))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(.horizontal, 20)
-            .padding(.top, 8)
-            .padding(.bottom, 16)
+            .padding(.horizontal, 16)
+            .padding(.top, 6)
+            .padding(.bottom, 12)
         }
         .foregroundStyle(.white)
     }
@@ -37,12 +37,12 @@ struct ExpandedView: View {
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(vm.tab == tab ? .white : .white.opacity(0.45))
                     }
-                    .buttonStyle(IslandButtonStyle(size: 26, filled: vm.tab == tab))
+                    .buttonStyle(IslandButtonStyle(size: 24, filled: vm.tab == tab))
                     .help(tab.title)
                 }
             }
-            Spacer(minLength: vm.notchSize.width + 10)
-            HStack(spacing: 6) {
+            Spacer(minLength: vm.notchSize.width + 4)
+            HStack(spacing: 2) {
                 if settings.weatherEnabled { WeatherChip() }
                 if battery.hasBattery {
                     BatteryBadge(level: battery.level, charging: battery.isCharging || battery.isPluggedIn)
@@ -53,19 +53,19 @@ struct ExpandedView: View {
                         .foregroundStyle(vm.pinned ? .yellow : .white.opacity(0.6))
                         .rotationEffect(.degrees(45))
                 }
-                .buttonStyle(IslandButtonStyle(size: 26))
+                .buttonStyle(IslandButtonStyle(size: 24))
                 .help(vm.pinned ? "Unpin" : "Keep open")
                 Button { (NSApp.delegate as? AppDelegate)?.showSettings() } label: {
                     Image(systemName: "gearshape.fill")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.6))
                 }
-                .buttonStyle(IslandButtonStyle(size: 26))
+                .buttonStyle(IslandButtonStyle(size: 24))
                 .help("Settings")
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.top, 2)
+        .padding(.horizontal, 11)
+        .padding(.top, 1)
     }
 }
 

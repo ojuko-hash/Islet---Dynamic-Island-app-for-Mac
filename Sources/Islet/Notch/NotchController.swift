@@ -32,16 +32,26 @@ final class NotchHostingView<Content: View>: NSHostingView<Content> {
 }
 
 enum NotchGeometry {
-    /// Returns the size of the hardware notch, or a menu-bar-height pill on Macs without one.
-    static func notch(for screen: NSScreen) -> (size: CGSize, physical: Bool) {
-        if screen.safeAreaInsets.top > 0,
-           let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea {
-            let width = screen.frame.width - left.width - right.width
-            return (CGSize(width: width, height: screen.safeAreaInsets.top), true)
+    struct Notch: Equatable {
+        var size: CGSize
+        /// Horizontal centre in screen coordinates. Not always the middle of the screen.
+        var midX: CGFloat
+        var physical: Bool
+    }
+
+    /// The hardware notch as macOS reports it, or a menu-bar-height pill on displays without one.
+    static func notch(for screen: NSScreen) -> Notch {
+        notch(frame: screen.frame, safeTop: screen.safeAreaInsets.top, left: screen.auxiliaryTopLeftArea,
+              right: screen.auxiliaryTopRightArea, menuBar: screen.frame.maxY - screen.visibleFrame.maxY)
+    }
+
+    /// The notch is the gap between the two usable areas beside it.
+    static func notch(frame: CGRect, safeTop: CGFloat, left: CGRect?, right: CGRect?, menuBar: CGFloat) -> Notch {
+        if safeTop > 0, let left, let right, right.minX > left.maxX {
+            return Notch(size: CGSize(width: right.minX - left.maxX, height: safeTop),
+                         midX: (left.maxX + right.minX) / 2, physical: true)
         }
-        let menuBar = screen.frame.maxY - screen.visibleFrame.maxY
-        let height = min(max(menuBar, 24), 37)
-        return (CGSize(width: 186, height: height), false)
+        return Notch(size: CGSize(width: 160, height: min(max(menuBar, 24), 37)), midX: frame.midX, physical: false)
     }
 }
 
@@ -51,7 +61,9 @@ final class NotchController {
     private let settings = AppSettings.shared
     let panel: NotchPanel
     private var screen: NSScreen?
-    private let panelSize = CGSize(width: 800, height: 320)
+    private var notchMidX: CGFloat = 0
+    /// Just big enough for the open island and its shadow.
+    private let panelSize = CGSize(width: 600, height: 230)
 
     private var monitors: [Any] = []
     private var observers: [NSObjectProtocol] = []
@@ -79,16 +91,15 @@ final class NotchController {
         for name in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification] {
             observers.append(workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 guard let self else { return }
-                self.updateFullscreenState()
                 if self.shouldShow && self.panel.isVisible { self.panel.orderFrontRegardless() }
+                // Beside a hardware notch a full-screen app never covers the island.
+                guard !self.vm.hasPhysicalNotch else { return }
+                self.updateFullscreenState()
                 // Full-screen transitions animate; look again once they settle.
                 for delay in [0.15, 0.4, 0.8, 1.2] {
                     DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.updateFullscreenState() }
                 }
             })
-        }
-        fullscreenTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
-            self?.updateFullscreenState()
         }
         updateFullscreenState()
     }
@@ -96,7 +107,6 @@ final class NotchController {
     deinit {
         monitors.forEach { NSEvent.removeMonitor($0) }
         safetyTimer?.invalidate()
-        fullscreenTimer?.invalidate()
         swipeTimer?.invalidate()
     }
 
@@ -106,7 +116,6 @@ final class NotchController {
     private var userHidden = false
     /// Hidden because a full-screen window covers the top of the screen (Macs without a notch).
     private var fullscreenHidden = false
-    private var fullscreenTimer: Timer?
     private var shouldShow: Bool { !userHidden && !fullscreenHidden }
 
     var isVisible: Bool { !userHidden }
@@ -181,7 +190,7 @@ final class NotchController {
         // The island's spot in the menu bar (its widest collapsed size), plus a little margin.
         let l = vm.layout()
         let width = vm.isExpanded ? l.size.width + l.topRadius * 2 : max(l.size.width + l.topRadius * 2, vm.notchSize.width + 2 * 110)
-        let span = (screen.frame.midX - width / 2 - 12)...(screen.frame.midX + width / 2 + 12)
+        let span = (notchMidX - width / 2 - 12)...(notchMidX + width / 2 + 12)
         return Self.fullscreenState(on: screen, islandSpan: span)
     }
 
@@ -265,13 +274,18 @@ final class NotchController {
         guard let target else { return }
         screen = target
         let geo = NotchGeometry.notch(for: target)
-        vm.notchSize = geo.size
-        vm.hasPhysicalNotch = geo.physical
-        let frame = NSRect(x: target.frame.midX - panelSize.width / 2,
+        if vm.notchSize != geo.size { vm.notchSize = geo.size }
+        if vm.hasPhysicalNotch != geo.physical { vm.hasPhysicalNotch = geo.physical }
+        notchMidX = geo.midX
+        // Windows sit on whole points; the view makes up any half point so the edges line up.
+        let x = (geo.midX - panelSize.width / 2).rounded(.down)
+        let nudge = geo.midX - panelSize.width / 2 - x
+        if vm.centerNudge != nudge { vm.centerNudge = nudge }
+        let frame = NSRect(x: x,
                            y: target.frame.maxY - panelSize.height,
                            width: panelSize.width, height: panelSize.height)
         panel.setFrame(frame, display: true)
-        if fullscreenTimer != nil { updateFullscreenState() }
+        updateFullscreenState()
     }
 
     // MARK: - Mouse handling
@@ -288,8 +302,20 @@ final class NotchController {
             self?.globalMouseDown()
         }) { monitors.append(down) }
 
-        safetyTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) { [weak self] _ in
-            self?.mouseUpdate(dragging: false)
+    }
+
+    /// Mouse events drive everything. While the pointer is on the island or it's open, also look now
+    /// and then, in case the pointer left without an event (a menu, a drag, another Space). At rest
+    /// nothing runs.
+    private func updateSafetyCheck(active: Bool) {
+        if active, safetyTimer == nil {
+            let t = Timer(timeInterval: 0.4, repeats: true) { [weak self] _ in self?.mouseUpdate(dragging: false) }
+            t.tolerance = 0.1
+            RunLoop.main.add(t, forMode: .common)
+            safetyTimer = t
+        } else if !active, let t = safetyTimer {
+            t.invalidate()
+            safetyTimer = nil
         }
     }
 
@@ -298,7 +324,7 @@ final class NotchController {
         let l = vm.layout()
         let w = l.size.width + l.topRadius * 2
         let h = l.size.height
-        let r = NSRect(x: s.frame.midX - w / 2, y: s.frame.maxY - h, width: w, height: h + 2)
+        let r = NSRect(x: notchMidX - w / 2, y: s.frame.maxY - h, width: w, height: h + 2)
         return vm.isExpanded ? r.insetBy(dx: -8, dy: -8) : r.insetBy(dx: -6, dy: -4)
     }
 
@@ -311,7 +337,8 @@ final class NotchController {
     }
 
     private func mouseUpdate(dragging: Bool) {
-        guard panel.isVisible else { return }
+        guard panel.isVisible else { updateSafetyCheck(active: false); return }
+        defer { updateSafetyCheck(active: vm.hovering || vm.isExpanded) }
         let inside = hitRect().contains(NSEvent.mouseLocation)
         if panel.ignoresMouseEvents == inside { panel.ignoresMouseEvents = !inside }
 

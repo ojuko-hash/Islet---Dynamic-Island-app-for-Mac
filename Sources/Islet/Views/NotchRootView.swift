@@ -19,7 +19,26 @@ struct NotchRootView: View {
     @EnvironmentObject var timer: TimerService
     @EnvironmentObject var shelf: ShelfStore
 
-    private let spring = Animation.spring(response: 0.42, dampingFraction: 0.78)
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// Opening has a little life in it; closing settles straight back into the notch without
+    /// bouncing past it. With Reduce Motion, both are short fades.
+    private func motion(opening: Bool) -> Animation {
+        if reduceMotion { return .easeInOut(duration: 0.18) }
+        return opening ? .spring(response: 0.36, dampingFraction: 0.8) : .spring(response: 0.3, dampingFraction: 1)
+    }
+
+    /// Side content slides out from behind the notch, and back.
+    private var emerge: AnyTransition {
+        reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.6))
+    }
+
+    private var unfold: AnyTransition {
+        if reduceMotion { return .opacity }
+        return .asymmetric(
+            insertion: .opacity.combined(with: .scale(scale: 0.8, anchor: .top)).animation(motion(opening: true).delay(0.03)),
+            removal: .opacity.combined(with: .scale(scale: 0.8, anchor: .top)).animation(.easeOut(duration: 0.14)))
+    }
 
     var body: some View {
         let layout = vm.layout()
@@ -29,7 +48,7 @@ struct NotchRootView: View {
             ZStack(alignment: .top) {
                 shape
                     .fill(Color.black)
-                    .shadow(color: .black.opacity(vm.isExpanded ? 0.5 : 0), radius: 16, y: 8)
+                    .shadow(color: .black.opacity(vm.isExpanded ? 0.4 : 0), radius: vm.isExpanded ? 12 : 0, y: vm.isExpanded ? 5 : 0)
 
                 content(layout)
                     .padding(.horizontal, layout.topRadius)
@@ -48,10 +67,10 @@ struct NotchRootView: View {
             // Coming back: it's visible almost at once (fast fade/scale), starts softly blurred,
             // and the blur clears gently. Stepping aside: everything is quick so it never lingers
             // over a full-screen app.
-            .blur(radius: vm.revealed ? 0 : 16)
+            .blur(radius: vm.revealed || reduceMotion ? 0 : 16)
             .animation(vm.revealed ? .easeOut(duration: 0.6) : .easeIn(duration: 0.12), value: vm.revealed)
             .opacity(vm.revealed ? 1 : 0)
-            .scaleEffect(vm.revealed ? 1 : 0.94, anchor: .top)
+            .scaleEffect(vm.revealed || reduceMotion ? 1 : 0.94, anchor: .top)
             .animation(vm.revealed ? .spring(response: 0.3, dampingFraction: 0.9) : .easeIn(duration: 0.12),
                        value: vm.revealed)
             .contentShape(shape)
@@ -59,15 +78,17 @@ struct NotchRootView: View {
             .onDrop(of: [.fileURL], isTargeted: Binding(
                 get: { vm.dropTargeted },
                 set: { targeted in
+                    if targeted, !vm.dropTargeted, settings.shelfEnabled { Haptics.play(.alignment) }
                     vm.dropTargeted = targeted
                     if targeted && settings.shelfEnabled { vm.expand(to: .shelf) }
                 }), perform: handleDrop)
 
             Spacer(minLength: 0)
         }
+        .offset(x: vm.centerNudge)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .animation(spring, value: layout)
-        .animation(spring, value: vm.tab)
+        .animation(motion(opening: layout.mode != .idle), value: layout)
+        .animation(motion(opening: true), value: vm.tab)
         .environment(\.islandAnimating, vm.revealed)
         .environment(\.colorScheme, .dark)
         .foregroundStyle(.white)
@@ -78,9 +99,7 @@ struct NotchRootView: View {
         switch layout.mode {
         case .expanded:
             ExpandedView(vm: vm)
-                .transition(.asymmetric(
-                    insertion: .opacity.combined(with: .scale(scale: 0.92, anchor: .top)).animation(spring.delay(0.05)),
-                    removal: .opacity.animation(.easeOut(duration: 0.12))))
+                .transition(unfold)
         case .idle:
             Color.clear
         case .media:
@@ -102,29 +121,29 @@ struct NotchRootView: View {
                 }
             }
             .animation(.spring(response: 0.35, dampingFraction: 0.85), value: withTimer)
-            .transition(.opacity.combined(with: .scale(scale: 0.6)))
+            .transition(emerge)
         case .timer:
             SideActivity(notchWidth: vm.notchSize.width, height: layout.size.height) {
                 Image(systemName: timer.symbol).font(.system(size: 13, weight: .bold)).foregroundStyle(timer.tint)
             } trailing: {
                 TimerCountdown(compact: false)
             }
-            .transition(.opacity.combined(with: .scale(scale: 0.6)))
+            .transition(emerge)
         case .meeting:
             if let event = vm.calendar?.meetingAlert {
                 MeetingActivity(event: event, notchWidth: vm.notchSize.width, height: layout.size.height,
                                 roomy: !vm.hasPhysicalNotch)
-                    .transition(.opacity.combined(with: .scale(scale: 0.6)))
+                    .transition(emerge)
             }
         case .download:
             if let downloads = vm.downloads {
                 DownloadActivity(downloads: downloads, notchWidth: vm.notchSize.width, height: layout.size.height,
                                  roomy: !vm.hasPhysicalNotch)
-                    .transition(.opacity.combined(with: .scale(scale: 0.6)))
+                    .transition(emerge)
             }
         case .hud(let kind):
             HUDActivity(kind: kind, notchWidth: vm.notchSize.width, height: layout.size.height)
-                .transition(.opacity.combined(with: .scale(scale: 0.6)))
+                .transition(emerge)
         }
     }
 
@@ -157,6 +176,7 @@ struct NotchRootView: View {
         group.notify(queue: .main) {
             guard !urls.isEmpty else { return }
             shelf.add(urls)
+            Haptics.play(.levelChange)
             vm.expand(to: .shelf)
         }
         return true
@@ -175,9 +195,10 @@ struct SideActivity<Leading: View, Trailing: View>: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            leading.frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 8)
-            Color.clear.frame(width: centerGap ?? (notchWidth - 8))
-            trailing.frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 8)
+            leading.frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 7)
+            // The full notch: anything under it would be hidden by the hardware.
+            Color.clear.frame(width: centerGap ?? notchWidth)
+            trailing.frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 8).padding(.leading, 2)
         }
         .frame(height: height)
     }
@@ -208,7 +229,7 @@ struct HUDActivity: View {
                     Capsule().fill(Color.white).frame(width: geo.size.width * CGFloat(muted ? 0 : level))
                 }
             }
-            .frame(width: 60, height: 5)
+            .frame(width: 44, height: 5)
             .animation(.easeOut(duration: 0.15), value: level)
         case .power(let level, let plugged):
             Text("\(level)%").font(.system(size: 12, weight: .semibold, design: .rounded))
@@ -233,6 +254,9 @@ struct HUDActivity: View {
         case .pomodoro(let phase):
             Text(phase.title).font(.system(size: 11, weight: .semibold, design: .rounded))
                 .foregroundStyle(tint).lineLimit(1).minimumScaleFactor(0.7)
+        case .capture(let camera, let mic):
+            Text(camera || mic ? "In use" : "Off").font(.system(size: 11, weight: .semibold, design: .rounded))
+                .foregroundStyle(tint).lineLimit(1)
         }
     }
 
@@ -248,6 +272,7 @@ struct HUDActivity: View {
         case .shelf: return "tray.and.arrow.down.fill"
         case .downloadDone: return "checkmark.circle.fill"
         case .pomodoro(let phase): return phase.symbol
+        case .capture(let camera, let mic): return camera ? "video.fill" : mic ? "mic.fill" : "video.slash.fill"
         }
     }
 
@@ -258,6 +283,8 @@ struct HUDActivity: View {
         case .timerDone: return .orange
         case .shelf: return .blue
         case .downloadDone: return .green
+        // The same colours as macOS's own camera and microphone dots.
+        case .capture(let camera, let mic): return camera ? .green : mic ? .orange : .white.opacity(0.6)
         case .pomodoro(let phase):
             return phase.isBreak ? Color(red: 0.32, green: 0.86, blue: 0.56) : Color(red: 1, green: 0.4, blue: 0.33)
         default: return .white
@@ -310,11 +337,12 @@ struct AudioBars: View {
     var spacing: CGFloat = 2
     @Environment(\.islandAnimating) private var animating
     @Environment(\.staticBars) private var staticBars
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let width = CGFloat(barCount) * barWidth + CGFloat(barCount - 1) * spacing
         Group {
-            if staticBars {
+            if staticBars || reduceMotion {
                 HStack(spacing: spacing) {
                     ForEach(0..<barCount, id: \.self) { i in
                         Capsule().fill(color).frame(width: barWidth, height: maxHeight * [0.5, 0.95, 0.65, 0.4][i % 4])
@@ -413,6 +441,8 @@ final class LayerBarsView: NSView {
             a.duration = periods[i % periods.count]
             a.autoreverses = true
             a.repeatCount = .infinity
+            // Smooth enough for bars this small, at half the display's work.
+            a.preferredFrameRateRange = CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)
             a.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             a.beginTime = now - Double(i) * 0.13
             bar.add(a, forKey: "bounce")

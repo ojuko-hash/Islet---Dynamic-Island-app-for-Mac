@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let battery = BatteryService()
     let volume = VolumeService()
     let bluetooth = BluetoothService()
+    let capture = CaptureService()
     let calendar = CalendarService()
     let shelf = ShelfStore()
     let clipboard = ClipboardService()
@@ -43,6 +44,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         battery.start()
         volume.start()
         setupStatusItem()
+        observeSleep()
+
+        // For design checks: `Islet -debugOpen timer` opens that tab and keeps it open.
+        if let tab = UserDefaults.standard.string(forKey: "debugOpen").flatMap(NotchTab.init(rawValue:)) {
+            vm.pinned = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { self.vm.expand(to: tab) }
+        }
 
         if !UserDefaults.standard.bool(forKey: "didOnboard") {
             UserDefaults.standard.set(true, forKey: "didOnboard")
@@ -53,6 +61,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         media.stop()
         camera.stop()
+    }
+
+    // MARK: Sleep & wake
+
+    /// Nothing runs while the Mac or its display sleeps; everything is brought up to date on wake.
+    private func observeSleep() {
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification] {
+            center.publisher(for: name).sink { [weak self] _ in
+                guard let self else { return }
+                self.camera.stop()
+                self.vm.collapse()
+                self.clipboard.pause()
+            }.store(in: &bag)
+        }
+        for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
+            center.publisher(for: name).debounce(for: .milliseconds(500), scheduler: RunLoop.main).sink { [weak self] _ in
+                guard let self else { return }
+                self.notch.reposition()
+                self.battery.refresh()
+                self.calendar.updateMeetingAlert()
+                self.timer.resync()
+                if self.settings.clipboardEnabled { self.clipboard.resume() }
+                if self.settings.mediaEnabled { self.media.refresh() }
+                if self.settings.weatherEnabled { self.weather.refresh() }
+            }.store(in: &bag)
+        }
+        center.publisher(for: NSWorkspace.didActivateApplicationNotification)
+            .sink { [weak self] _ in self?.clipboard.check() }.store(in: &bag)
     }
 
     // MARK: Wiring
@@ -69,6 +106,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         bluetooth.onEvent = { [weak self] kind in
             guard let self, self.settings.bluetoothHUD else { return }
             self.vm.showHUD(kind, duration: 3)
+        }
+        capture.ownCameraInUse = { [weak self] in self?.camera.inUse ?? false }
+        capture.onChange = { [weak self] camera, mic in
+            self?.vm.showHUD(.capture(camera: camera, mic: mic), duration: camera || mic ? 3 : 1.6)
         }
         timer.onFinish = { [weak self] in
             NSSound(named: "Glass")?.play()
@@ -113,6 +154,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .sink { [weak self] _ in DispatchQueue.main.async { self?.timer.settingsChanged() } }.store(in: &bag)
         settings.$bluetoothHUD.removeDuplicates().filter { $0 }.sink { [weak self] _ in
             self?.bluetooth.start()
+        }.store(in: &bag)
+        settings.$captureHUD.removeDuplicates().sink { [weak self] on in
+            on ? self?.capture.start() : self?.capture.stop()
         }.store(in: &bag)
         // Any toggle can change which tabs exist → refresh the island.
         settings.objectWillChange.sink { [weak self] _ in

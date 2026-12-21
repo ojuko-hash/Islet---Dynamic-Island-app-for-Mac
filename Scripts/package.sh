@@ -11,6 +11,7 @@
 #   xcrun notarytool store-credentials islet --apple-id you@example.com --team-id TEAMID
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. Scripts/sdk.sh
 
 VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" Resources/Info.plist)
 SIGN_ID="${SIGN_ID:--}"

@@ -39,9 +39,11 @@ struct SettingsView: View {
                             .monospacedDigit().frame(width: 44)
                     }
                 }
-                Toggle("Haptic feedback on open", isOn: $settings.haptics)
+                Toggle("Haptic feedback", isOn: $settings.haptics)
                 Toggle("Hide the island when idle (Macs without a notch)", isOn: $settings.hideIdleNotch)
             }
+
+            IslandSizeSection()
 
             Section("Widgets") {
                 Toggle(isOn: $settings.mediaEnabled) { Label("Now Playing", systemImage: "music.note") }
@@ -102,6 +104,7 @@ struct SettingsView: View {
             Section("Live activities") {
                 Toggle(isOn: $settings.volumeHUD) { Label("Volume changes", systemImage: "speaker.wave.2") }
                 Toggle(isOn: $settings.batteryHUD) { Label("Charging & low battery", systemImage: "bolt") }
+                Toggle(isOn: $settings.captureHUD) { Label("Camera & microphone in use", systemImage: "video") }
                 Toggle(isOn: $settings.bluetoothHUD) { Label("Bluetooth devices (AirPods…)", systemImage: "airpods") }
             }
 
@@ -117,4 +120,48 @@ struct SettingsView: View {
         .formStyle(.grouped)
         .frame(width: 480, height: 720)
     }
+}
+
+/// Fine-tune the resting island by up to 2 points; it resizes live.
+struct IslandSizeSection: View {
+    @EnvironmentObject var settings: AppSettings
+
+    private var notch: NotchGeometry.Notch {
+        let screen = NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.screens.first
+        return screen.map(NotchGeometry.notch(for:))
+            ?? .init(size: CGSize(width: 160, height: 32), midX: 0, physical: false)
+    }
+
+    var body: some View {
+        let notch = notch
+        let now = NotchViewModel.restingSize(notch: notch.size, physical: notch.physical,
+                                             dw: settings.islandWidthOffset, dh: settings.islandHeightOffset)
+        Section {
+            row("Width", $settings.islandWidthOffset)
+            row("Height", $settings.islandHeightOffset)
+            HStack {
+                Spacer()
+                Button("Reset to default") { settings.islandWidthOffset = 0; settings.islandHeightOffset = 0 }
+                    .disabled(settings.islandWidthOffset == 0 && settings.islandHeightOffset == 0)
+            }
+        } header: {
+            Text("Island size")
+        } footer: {
+            Text("0 is this Mac's default size (\(text(notch.size)) pt). Now: \(text(now)) pt."
+                 + (notch.physical ? " It can't go smaller than your Mac's notch." : ""))
+        }
+    }
+
+    private func row(_ title: String, _ value: Binding<Double>) -> some View {
+        LabeledContent(title) {
+            HStack {
+                Slider(value: value, in: -2...2, step: 1) { Text(title) } minimumValueLabel: { Text("−2") } maximumValueLabel: { Text("+2") }
+                    .labelsHidden()
+                Text(value.wrappedValue == 0 ? "0" : value.wrappedValue > 0 ? "+\(Int(value.wrappedValue))" : "−\(Int(-value.wrappedValue))")
+                    .monospacedDigit().frame(width: 32, alignment: .trailing)
+            }
+        }
+    }
+
+    private func text(_ s: CGSize) -> String { "\(s.width.formatted()) × \(s.height.formatted())" }
 }

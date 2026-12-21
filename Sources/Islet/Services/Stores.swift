@@ -30,9 +30,6 @@ final class CalendarService: ObservableObject {
             self?.reload()
         }
         reload()
-        meetingTimer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
-            self?.updateMeetingAlert()
-        }
     }
 
     func requestAccess() {
@@ -54,6 +51,7 @@ final class CalendarService: ObservableObject {
     func updateMeetingAlert() {
         let settings = AppSettings.shared
         guard settings.meetingAlerts, authorized else {
+            meetingTimer?.invalidate(); meetingTimer = nil
             if meetingAlert != nil { meetingAlert = nil }
             return
         }
@@ -70,6 +68,25 @@ final class CalendarService: ObservableObject {
             || next?.startDate != meetingAlert?.startDate {
             meetingAlert = next
         }
+        scheduleMeetingCheck(now: now, lead: lead)
+    }
+
+    /// Sleeps until the next moment the alert could change (a meeting's lead time begins, or its
+    /// first five minutes pass) instead of checking every few seconds. Calendar edits, setting
+    /// changes and waking from sleep call `updateMeetingAlert` themselves.
+    private func scheduleMeetingCheck(now: Date, lead: TimeInterval) {
+        meetingTimer?.invalidate(); meetingTimer = nil
+        guard previewEvents == nil else { return }
+        let horizon: TimeInterval = 12 * 3600
+        let moments = events(from: now.addingTimeInterval(-5 * 60), to: now.addingTimeInterval(horizon))
+            .filter { !$0.isAllDay }
+            .flatMap { [$0.startDate.addingTimeInterval(-lead), $0.startDate.addingTimeInterval(5 * 60), $0.endDate!] }
+            .filter { $0 > now }
+        let wait = min(horizon, (moments.min() ?? .distantFuture).timeIntervalSince(now))
+        let t = Timer(timeInterval: wait + 0.5, repeats: false) { [weak self] _ in self?.updateMeetingAlert() }
+        t.tolerance = 1
+        RunLoop.main.add(t, forMode: .common)
+        meetingTimer = t
     }
 
     /// Events between two dates, sorted by start time.
@@ -220,12 +237,28 @@ final class ClipboardService: ObservableObject {
     func start() {
         guard timer == nil else { return }
         lastCount = NSPasteboard.general.changeCount
-        timer = Timer.scheduledTimer(withTimeInterval: 0.75, repeats: true) { [weak self] _ in self?.poll() }
+        resume()
         startScreenshotWatcher()
     }
 
+    /// macOS has no "clipboard changed" event, so compare its change counter now and then. That is
+    /// one integer; the generous tolerance lets macOS fold the check into other wake-ups. Switching
+    /// apps and opening the island also check straight away (see AppDelegate).
+    func resume() {
+        guard timer == nil else { return }
+        let t = Timer(timeInterval: 1.5, repeats: true) { [weak self] _ in self?.poll() }
+        t.tolerance = 0.5
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+    }
+
+    func pause() { timer?.invalidate(); timer = nil }
+
+    /// Look now, if clipboard history is on.
+    func check() { if timer != nil { poll() } }
+
     func stop() {
-        timer?.invalidate(); timer = nil
+        pause()
         folderSource?.cancel(); folderSource = nil
     }
 
@@ -515,8 +548,17 @@ final class TimerService: ObservableObject {
         endDate = Date().addingTimeInterval(remaining)
         isRunning = true
         ticker?.invalidate()
-        ticker = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.tick() }
+        // One tick per second, landing just after the displayed second changes.
+        let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
+        let untilNext = remaining - (remaining.rounded(.up) - 1)
+        t.fireDate = Date().addingTimeInterval(untilNext + 0.01)
+        t.tolerance = 0.03
+        RunLoop.main.add(t, forMode: .common)
+        ticker = t
     }
+
+    /// After sleep: show the right time at once (and finish, if it ran out meanwhile).
+    func resync() { if isRunning { tick() } }
 
     func pause() {
         ticker?.invalidate(); ticker = nil
@@ -611,6 +653,8 @@ final class CameraManager: ObservableObject {
     let session = AVCaptureSession()
     @Published private(set) var status = AVCaptureDevice.authorizationStatus(for: .video)
     @Published private(set) var available = true
+    /// Islet itself is using the camera (or only just stopped).
+    private(set) var inUse = false
     private var configured = false
     private let queue = DispatchQueue(label: "islet.camera")
 
@@ -632,9 +676,14 @@ final class CameraManager: ObservableObject {
 
     func stop() {
         queue.async { [session] in if session.isRunning { session.stopRunning() } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            guard let self else { return }
+            self.queue.async { let on = self.session.isRunning; DispatchQueue.main.async { self.inUse = on } }
+        }
     }
 
     private func run() {
+        inUse = true
         queue.async { [weak self] in
             guard let self else { return }
             if !self.configured {

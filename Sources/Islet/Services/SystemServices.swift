@@ -27,6 +27,9 @@ final class BatteryService: ObservableObject {
         CFRunLoopAddSource(CFRunLoopGetMain(), src, .defaultMode)
     }
 
+    /// After sleep: catch up without announcing what happened meanwhile.
+    func refresh() { read(initial: true) }
+
     private func read(initial: Bool) {
         guard let blob = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
               let list = IOPSCopyPowerSourcesList(blob)?.takeRetainedValue() as? [CFTypeRef] else { return }

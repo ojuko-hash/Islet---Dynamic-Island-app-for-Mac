@@ -213,6 +213,9 @@ final class NowPlayingService: ObservableObject {
         setArtwork(img, isIcon: false)
     }
 
+    /// Ask the helper for the current state (after waking from sleep).
+    func refresh() { _ = sendToHelper("refresh") }
+
     // MARK: Commands
 
     func togglePlayPause() {

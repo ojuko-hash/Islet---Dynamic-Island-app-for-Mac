@@ -2,6 +2,7 @@
 # Builds Islet.app into ./build. Usage: ./build.sh [--install] [--run]
 set -euo pipefail
 cd "$(dirname "$0")"
+. Scripts/sdk.sh
 
 swift build -c release
 

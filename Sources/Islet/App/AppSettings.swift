@@ -19,6 +19,7 @@ final class AppSettings: ObservableObject {
     @Published var batteryHUD: Bool { didSet { d.set(batteryHUD, forKey: "batteryHUD") } }
     @Published var volumeHUD: Bool { didSet { d.set(volumeHUD, forKey: "volumeHUD") } }
     @Published var bluetoothHUD: Bool { didSet { d.set(bluetoothHUD, forKey: "bluetoothHUD") } }
+    @Published var captureHUD: Bool { didSet { d.set(captureHUD, forKey: "captureHUD") } }
     @Published var showVisualizer: Bool { didSet { d.set(showVisualizer, forKey: "showVisualizer") } }
 
     // Behaviour
@@ -28,6 +29,10 @@ final class AppSettings: ObservableObject {
     @Published var hideIdleNotch: Bool { didSet { d.set(hideIdleNotch, forKey: "hideIdleNotch") } }
     /// Seconds the last activity (music, timer, alert) stays on the island before it goes idle.
     @Published var lingerSeconds: Double { didSet { d.set(lingerSeconds, forKey: "lingerSeconds") } }
+
+    /// Fine-tuning of the resting island, -2...2 points around this Mac's notch.
+    @Published var islandWidthOffset: Double { didSet { d.set(islandWidthOffset, forKey: "islandWidthOffset") } }
+    @Published var islandHeightOffset: Double { didSet { d.set(islandHeightOffset, forKey: "islandHeightOffset") } }
 
     // Meeting alerts
     @Published var meetingAlerts: Bool { didSet { d.set(meetingAlerts, forKey: "meetingAlerts") } }
@@ -66,7 +71,7 @@ final class AppSettings: ObservableObject {
         d.register(defaults: [
             "mediaEnabled": true, "calendarEnabled": true, "shelfEnabled": true,
             "clipboardEnabled": true, "clipboardImages": true, "timerEnabled": true, "mirrorEnabled": true,
-            "batteryHUD": true, "volumeHUD": true, "bluetoothHUD": true, "showVisualizer": true,
+            "batteryHUD": true, "volumeHUD": true, "bluetoothHUD": true, "captureHUD": true, "islandWidthOffset": 0.0, "islandHeightOffset": 0.0, "showVisualizer": true,
             "expandOnHover": true, "hoverDelay": 0.12, "haptics": true, "hideIdleNotch": false, "lingerSeconds": 8.0,
             "meetingAlerts": true, "meetingLeadMinutes": 5.0,
             "downloadsEnabled": true, "downloadsToShelf": true,
@@ -84,6 +89,9 @@ final class AppSettings: ObservableObject {
         batteryHUD = d.bool(forKey: "batteryHUD")
         volumeHUD = d.bool(forKey: "volumeHUD")
         bluetoothHUD = d.bool(forKey: "bluetoothHUD")
+        captureHUD = d.bool(forKey: "captureHUD")
+        islandWidthOffset = d.double(forKey: "islandWidthOffset")
+        islandHeightOffset = d.double(forKey: "islandHeightOffset")
         showVisualizer = d.bool(forKey: "showVisualizer")
         expandOnHover = d.bool(forKey: "expandOnHover")
         hoverDelay = d.double(forKey: "hoverDelay")

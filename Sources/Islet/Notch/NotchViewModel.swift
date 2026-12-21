@@ -36,14 +36,16 @@ enum HUDKind: Equatable {
     case shelf(count: Int)
     case downloadDone(name: String)
     case pomodoro(TimerService.Phase)
+    case capture(camera: Bool, mic: Bool)
 
     var sideWidth: CGFloat {
         switch self {
-        case .volume: 88
-        case .bluetooth, .downloadDone: 110
-        case .shelf: 74
-        case .pomodoro: 92
-        default: 66
+        case .volume: 64
+        case .bluetooth, .downloadDone: 92
+        case .shelf: 44
+        case .pomodoro: 80
+        case .capture: 54
+        default: 48
         }
     }
 }
@@ -71,7 +73,31 @@ final class NotchViewModel: ObservableObject {
     @Published var notchSize = CGSize(width: 190, height: 32)
     @Published var hasPhysicalNotch = false
 
-    static let expandedBody = CGSize(width: 640, height: 184)
+    /// Sub-point correction that lines the island up with a notch centred on a half point.
+    @Published var centerNudge: CGFloat = 0
+
+    static let expandedWidth: CGFloat = 516
+    /// Each tab is only as tall as it needs to be.
+    static func expandedHeight(for tab: NotchTab) -> CGFloat {
+        switch tab {
+        case .home: 132
+        case .shelf: 108
+        case .clipboard: 112
+        case .timer: 114
+        case .mirror: 124
+        }
+    }
+
+    /// The resting size: this display's notch, plus the fine-tuning from Settings. Beside a hardware
+    /// notch it never gets smaller than the notch itself.
+    var restingSize: CGSize {
+        Self.restingSize(notch: notchSize, physical: hasPhysicalNotch,
+                         dw: settings.islandWidthOffset, dh: settings.islandHeightOffset)
+    }
+    static func restingSize(notch: CGSize, physical: Bool, dw: Double, dh: Double) -> CGSize {
+        let low: Double = physical ? 0 : -2
+        return CGSize(width: notch.width + min(max(dw, low), 2), height: notch.height + min(max(dh, low), 2))
+    }
 
     /// The last activity, kept on screen for `settings.lingerSeconds` after everything stops.
     @Published private(set) var lingering: NotchLayout.Mode?
@@ -160,10 +186,11 @@ final class NotchViewModel: ObservableObject {
         switch mode {
         case .hud(let kind): return kind.sideWidth
         // Room for the countdown beside the waveform when a timer is on.
-        // Same size with or without a timer: the two share the right-hand slot (see NotchRootView),
-        // so the island never stretches into the menu bar icons.
-        case .media: return notchSize.height + 10
-        case .timer, .meeting, .download: return 66
+        // The two share the right-hand slot (see NotchRootView), to stay clear of the menu bar icons.
+        // Beside a hardware notch the pair needs 10 pt more, or the digits become too small to read.
+        case .media: return notchSize.height + (hasPhysicalNotch && settings.timerEnabled && timer.isActive ? 20 : 8)
+        case .timer, .meeting: return 58
+        case .download: return 50
         case .idle, .expanded: return 0
         }
     }
@@ -186,16 +213,19 @@ final class NotchViewModel: ObservableObject {
         let n = notchSize
         if state == .expanded {
             return NotchLayout(mode: .expanded,
-                               size: CGSize(width: Self.expandedBody.width, height: n.height + Self.expandedBody.height),
-                               topRadius: 14, bottomRadius: 32, side: 0, visible: true)
+                               size: CGSize(width: Self.expandedWidth, height: n.height + Self.expandedHeight(for: tab)),
+                               topRadius: 10, bottomRadius: 24, side: 0, visible: true)
         }
         var mode = liveMode()
         if mode == .idle, let lingering, canLinger(lingering) { mode = lingering }
         let side = sideWidth(for: mode)
+        let rest = restingSize
         let boost: CGFloat = hovering ? 1 : 0
-        let size = CGSize(width: n.width + side * 2 + boost * 16, height: n.height + boost * 4)
+        let size = CGSize(width: rest.width + side * 2 + boost * 8, height: rest.height + boost * 3)
+        // At rest beside a hardware notch there are no flares: the island is exactly the notch.
+        let flush = mode == .idle && hasPhysicalNotch && !hovering
         let visible = !(mode == .idle && !hasPhysicalNotch && settings.hideIdleNotch && !hovering && !dropTargeted)
-        return NotchLayout(mode: mode, size: size, topRadius: 6, bottomRadius: mode == .idle ? 10 : 13,
+        return NotchLayout(mode: mode, size: size, topRadius: flush ? 0 : 5, bottomRadius: mode == .idle ? 10 : 12,
                            side: side, visible: visible)
     }
 
@@ -207,9 +237,7 @@ final class NotchViewModel: ObservableObject {
         clearLinger()   // opening the island "uses up" the last activity
         guard state != .expanded else { return }
         state = .expanded
-        if settings.haptics {
-            NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
-        }
+        Haptics.play(.levelChange)
     }
 
     func collapse() {

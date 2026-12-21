@@ -193,6 +193,32 @@ extension SelfTest {
         media.preview(title: "Song", artist: "A", playing: true)
         check("a meeting alert takes the island over music", vm.layout().mode == .meeting)
 
+        // ── Size & geometry
+        print("— Size & geometry")
+        let screen = CGRect(x: 0, y: 0, width: 1470, height: 956)
+        let g = NotchGeometry.notch(frame: screen, safeTop: 32, left: CGRect(x: 0, y: 924, width: 645.5, height: 32),
+                                    right: CGRect(x: 824.5, y: 924, width: 645.5, height: 32), menuBar: 33)
+        check("the notch is the gap between the areas beside it (179 × 32)", g.size == CGSize(width: 179, height: 32) && g.midX == 735 && g.physical)
+        let off = NotchGeometry.notch(frame: screen, safeTop: 32, left: CGRect(x: 0, y: 924, width: 646, height: 32),
+                                      right: CGRect(x: 825, y: 924, width: 645, height: 32), menuBar: 38)
+        check("a notch that isn't centred is followed (735.5)", off.midX == 735.5 && off.size.width == 179)
+        let ext = NotchGeometry.notch(frame: screen, safeTop: 0, left: nil, right: nil, menuBar: 24)
+        check("a display without a notch gets a menu-bar pill", !ext.physical && ext.size.height == 24 && ext.midX == 735)
+        func rest(_ physical: Bool, _ w: Double, _ h: Double) -> CGSize {
+            NotchViewModel.restingSize(notch: g.size, physical: physical, dw: w, dh: h)
+        }
+        check("with a notch: never smaller than the notch", rest(true, -2, -2) == g.size)
+        check("with a notch: up to 2 pt bigger", rest(true, 9, 1) == CGSize(width: 181, height: 33))
+        check("without a notch: 2 pt either way", rest(false, -2, -9) == CGSize(width: 177, height: 30))
+        let savedSize = (settings.islandWidthOffset, settings.islandHeightOffset)
+        settings.islandWidthOffset = 0; settings.islandHeightOffset = 0
+        let still = NotchViewModel(settings: settings, media: NowPlayingService(), timer: TimerService())
+        still.notchSize = g.size; still.hasPhysicalNotch = true
+        check("at rest the island is exactly the notch, with no flares", still.layout().size == g.size && still.layout().topRadius == 0)
+        still.expand(); still.collapse()
+        check("after closing it is exactly the notch again", still.layout().size == g.size && still.layout().topRadius == 0)
+        settings.islandWidthOffset = savedSize.0; settings.islandHeightOffset = savedSize.1
+
         // ── Pomodoro
         print("— Pomodoro")
         let saved = (settings.pomodoroRounds, settings.pomodoroAutoStart)

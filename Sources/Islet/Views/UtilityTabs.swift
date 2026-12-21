@@ -10,7 +10,7 @@ struct ClipboardTab: View {
     var body: some View {
         if clipboard.items.isEmpty {
             VStack(spacing: 6) {
-                Image(systemName: "doc.on.clipboard").font(.system(size: 26))
+                Image(systemName: "doc.on.clipboard").font(.system(size: 20))
                 Text("Clipboard history is empty").font(.system(size: 13, weight: .semibold))
                 Text("Copy some text or take a screenshot and it will show up here. Passwords are never stored.")
                     .font(.system(size: 11)).foregroundStyle(.white.opacity(0.45))
@@ -66,8 +66,8 @@ struct ClipCard: View {
                 }
                 .foregroundStyle(copied ? .green : .white.opacity(0.4))
             }
-            .padding(item.imageURL == nil ? 10 : 6)
-            .frame(width: item.imageURL == nil ? 150 : 170, height: 128)
+            .padding(item.imageURL == nil ? 9 : 6)
+            .frame(width: item.imageURL == nil ? 128 : 136, height: 94)
             .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .fill(Color.white.opacity(hovering ? 0.12 : 0.08)))
             .contentShape(Rectangle())
@@ -92,7 +92,7 @@ struct ClipCard: View {
         case .text(let s):
             Text(s.trimmingCharacters(in: .whitespacesAndNewlines))
                 .font(.system(size: 11, weight: .medium, design: .monospaced))
-                .lineLimit(6)
+                .lineLimit(4)
                 .multilineTextAlignment(.leading)
         case .image:
             ZStack {
@@ -127,25 +127,26 @@ struct TimerTab: View {
     private let presets: [Double] = [1, 5, 10, 15, 25, 45]
 
     var body: some View {
-        HStack(spacing: 24) {
+        HStack(spacing: 20) {
             ZStack {
-                Circle().stroke(Color.white.opacity(0.1), lineWidth: 8)
+                Circle().stroke(Color.white.opacity(0.1), lineWidth: 6)
                 Circle()
                     .trim(from: 0, to: max(0.001, 1 - timer.progress))
-                    .stroke(timer.tint, style: StrokeStyle(lineWidth: 8, lineCap: .round))
+                    .stroke(timer.tint, style: StrokeStyle(lineWidth: 6, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                     .animation(.linear(duration: 0.25), value: timer.progress)
                 VStack(spacing: 0) {
                     Text(timer.remaining.clockString)
-                        .font(.system(size: 26, weight: .semibold, design: .rounded).monospacedDigit())
+                        .font(.system(size: 20, weight: .semibold, design: .rounded).monospacedDigit())
                         .contentTransition(.numericText(countsDown: true))
                     Text(subtitle)
-                        .font(.system(size: 10, weight: .medium)).foregroundStyle(.white.opacity(0.45))
+                        .font(.system(size: 9, weight: .medium)).foregroundStyle(.white.opacity(0.45))
+                        .lineLimit(1).minimumScaleFactor(0.7).frame(width: 74)
                 }
             }
-            .frame(width: 128, height: 128)
+            .frame(width: 92, height: 92)
 
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 8) {
                 Picker("", selection: Binding(get: { timer.mode }, set: { timer.setMode($0) })) {
                     Text("Timer").tag(TimerService.Mode.timer)
                     Text("Pomodoro").tag(TimerService.Mode.pomodoro)
@@ -170,8 +171,8 @@ struct TimerTab: View {
     private var startButton: some View {
         Button { timer.toggle() } label: {
             Label(timer.isRunning ? "Pause" : "Start", systemImage: timer.isRunning ? "pause.fill" : "play.fill")
-                .font(.system(size: 13, weight: .semibold))
-                .frame(width: 100, height: 34)
+                .font(.system(size: 12, weight: .semibold))
+                .frame(width: 88, height: 28)
                 .background(Capsule().fill(timer.tint.opacity(timer.isRunning ? 0.25 : 0.9)))
                 .foregroundStyle(timer.isRunning ? timer.tint : .black)
         }
@@ -187,12 +188,12 @@ struct TimerTab: View {
         }
         HStack(spacing: 10) {
             Button { timer.adjust(by: -60) } label: { Image(systemName: "minus") }
-                .buttonStyle(IslandButtonStyle(size: 34, filled: true))
+                .buttonStyle(IslandButtonStyle(size: 28, filled: true))
             startButton
             Button { timer.adjust(by: 60) } label: { Image(systemName: "plus") }
-                .buttonStyle(IslandButtonStyle(size: 34, filled: true))
+                .buttonStyle(IslandButtonStyle(size: 28, filled: true))
             Button { timer.reset() } label: { Image(systemName: "arrow.counterclockwise") }
-                .buttonStyle(IslandButtonStyle(size: 34, filled: true))
+                .buttonStyle(IslandButtonStyle(size: 28, filled: true))
                 .help("Reset")
         }
     }
@@ -214,10 +215,10 @@ struct TimerTab: View {
         HStack(spacing: 10) {
             startButton
             Button { timer.skip() } label: { Image(systemName: "forward.end.fill") }
-                .buttonStyle(IslandButtonStyle(size: 34, filled: true))
+                .buttonStyle(IslandButtonStyle(size: 28, filled: true))
                 .help(timer.phase == .focus ? "Skip to break" : "Skip to focus")
             Button { timer.reset() } label: { Image(systemName: "arrow.counterclockwise") }
-                .buttonStyle(IslandButtonStyle(size: 34, filled: true))
+                .buttonStyle(IslandButtonStyle(size: 28, filled: true))
                 .help("Restart this phase · press again to restart the cycle")
         }
         Text("\(Int(settings.pomodoroFocus)) min focus · \(Int(settings.pomodoroShortBreak)) min break · \(Int(settings.pomodoroLongBreak)) min long break")
@@ -243,8 +244,8 @@ struct MirrorTab: View {
                                                  : "No camera found.")
                 }
             }
-            .frame(width: 250, height: 150)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .frame(width: 176, height: 104)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
 
             VStack(alignment: .leading, spacing: 6) {
                 Label("Mirror", systemImage: "camera.fill").font(.system(size: 14, weight: .semibold))

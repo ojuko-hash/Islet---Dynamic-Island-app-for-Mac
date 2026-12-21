@@ -41,6 +41,7 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
         refresh()
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 30 * 60, repeats: true) { [weak self] _ in self?.refresh() }
+        timer?.tolerance = 5 * 60
     }
 
     func stop() {

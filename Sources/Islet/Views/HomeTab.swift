@@ -6,7 +6,7 @@ struct HomeTab: View {
     @EnvironmentObject var settings: AppSettings
 
     var body: some View {
-        HStack(spacing: 18) {
+        HStack(spacing: 12) {
             if settings.mediaEnabled {
                 MediaPlayerCard(onTimerTap: { vm.tab = .timer }).frame(maxWidth: .infinity)
             }
@@ -14,7 +14,7 @@ struct HomeTab: View {
                 Rectangle().fill(Color.white.opacity(0.08)).frame(width: 1).padding(.vertical, 6)
             }
             if settings.calendarEnabled {
-                CalendarCard().frame(width: settings.mediaEnabled ? 220 : nil)
+                CalendarCard().frame(width: settings.mediaEnabled ? 190 : nil)
                     .frame(maxWidth: settings.mediaEnabled ? nil : .infinity)
             }
             if !settings.mediaEnabled && !settings.calendarEnabled {
@@ -35,10 +35,10 @@ struct MediaPlayerCard: View {
 
     var body: some View {
         if let info = media.info {
-            HStack(spacing: 16) {
+            HStack(spacing: 12) {
                 Button { media.openSourceApp() } label: {
-                    ArtworkThumb(size: 104, corner: 16)
-                        .shadow(color: media.accent.opacity(0.45), radius: 14)
+                    ArtworkThumb(size: 76, corner: 12)
+                        .shadow(color: media.accent.opacity(0.45), radius: 9)
                 }
                 .buttonStyle(.plain)
                 .help("Open player")
@@ -47,10 +47,10 @@ struct MediaPlayerCard: View {
                     HStack(alignment: .top) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(info.title)
-                                .font(.system(size: 15, weight: .semibold))
+                                .font(.system(size: 13, weight: .semibold))
                                 .lineLimit(1)
                             Text(info.artist.isEmpty ? info.album : info.artist)
-                                .font(.system(size: 12, weight: .medium))
+                                .font(.system(size: 11, weight: .medium))
                                 .foregroundStyle(.white.opacity(0.55))
                                 .lineLimit(1)
                         }
@@ -65,40 +65,40 @@ struct MediaPlayerCard: View {
                                 .buttonStyle(.plain)
                                 .help("Open timer")
                             }
-                            AudioBars(color: media.accent, playing: info.isPlaying, maxHeight: 16)
+                            AudioBars(color: media.accent, playing: info.isPlaying, maxHeight: 13)
                         }
                         .padding(.top, 2)
                     }
                     Spacer(minLength: 0)
                     Scrubber(info: info, tint: media.accent) { media.seek(to: $0) }
-                    HStack(spacing: 18) {
+                    HStack(spacing: 10) {
                         Spacer()
                         Button { media.previous() } label: {
-                            Image(systemName: "backward.fill").font(.system(size: 16))
-                        }.buttonStyle(IslandButtonStyle(size: 34))
+                            Image(systemName: "backward.fill").font(.system(size: 13))
+                        }.buttonStyle(IslandButtonStyle(size: 28))
                         Button { media.togglePlayPause() } label: {
                             Image(systemName: info.isPlaying ? "pause.fill" : "play.fill")
-                                .font(.system(size: 22))
+                                .font(.system(size: 18))
                                 .contentTransition(.symbolEffect(.replace))
-                        }.buttonStyle(IslandButtonStyle(size: 40))
+                        }.buttonStyle(IslandButtonStyle(size: 32))
                         Button { media.next() } label: {
-                            Image(systemName: "forward.fill").font(.system(size: 16))
-                        }.buttonStyle(IslandButtonStyle(size: 34))
+                            Image(systemName: "forward.fill").font(.system(size: 13))
+                        }.buttonStyle(IslandButtonStyle(size: 28))
                         Spacer()
                     }
                 }
-                .frame(height: 112)
+                .frame(height: 96)
             }
         } else {
-            HStack(spacing: 14) {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
+            HStack(spacing: 12) {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .fill(Color.white.opacity(0.07))
-                    .frame(width: 104, height: 104)
-                    .overlay(Image(systemName: "music.note").font(.system(size: 34)).foregroundStyle(.white.opacity(0.3)))
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Nothing playing").font(.system(size: 15, weight: .semibold))
+                    .frame(width: 76, height: 76)
+                    .overlay(Image(systemName: "music.note").font(.system(size: 26)).foregroundStyle(.white.opacity(0.3)))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Nothing playing").font(.system(size: 13, weight: .semibold))
                     Text("Play something in Music, Spotify or your browser.")
-                        .font(.system(size: 12)).foregroundStyle(.white.opacity(0.5))
+                        .font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
                         .fixedSize(horizontal: false, vertical: true)
                     Button("Open Music") {
                         NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: "/System/Applications/Music.app"),
@@ -119,7 +119,8 @@ struct Scrubber: View {
     @State private var dragValue: Double?
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 0.5)) { ctx in
+        // Once a second while playing; still while paused.
+        TimelineView(.animation(minimumInterval: 1, paused: !info.isPlaying)) { ctx in
             let elapsed = dragValue ?? info.elapsed(at: ctx.date)
             let fraction = info.duration > 0 ? min(1, elapsed / info.duration) : 0
             HStack(spacing: 8) {
@@ -138,7 +139,7 @@ struct Scrubber: View {
                             dragValue = min(max(0, v.location.x / geo.size.width), 1) * info.duration
                         }
                         .onEnded { _ in
-                            if let d = dragValue { onSeek(d) }
+                            if let d = dragValue { onSeek(d); Haptics.play(.alignment) }
                             dragValue = nil
                         })
                 }
@@ -164,10 +165,10 @@ struct CalendarCard: View {
     var body: some View {
         let _ = calendar.revision   // re-query when the calendar database changes
         let today = cal.startOfDay(for: .now)
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 2) {
                 Text(selected.formatted(.dateTime.month(.wide).year()))
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold))
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 if selected != today {
@@ -180,12 +181,12 @@ struct CalendarCard: View {
                 Button { shiftWeek(-1) } label: {
                     Image(systemName: "chevron.left").font(.system(size: 10, weight: .bold))
                 }
-                .buttonStyle(IslandButtonStyle(size: 20))
+                .buttonStyle(IslandButtonStyle(size: 18))
                 .help("Previous week")
                 Button { shiftWeek(1) } label: {
                     Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold))
                 }
-                .buttonStyle(IslandButtonStyle(size: 20))
+                .buttonStyle(IslandButtonStyle(size: 18))
                 .help("Next week")
             }
             WeekStrip(selected: $selected, busyDays: calendar.authorized ? calendar.busyDays(inWeekOf: selected) : [])
@@ -256,13 +257,13 @@ struct WeekStrip: View {
                 let isToday = day == today
                 let isSelected = day == selected
                 Button { selected = day } label: {
-                    VStack(spacing: 2) {
+                    VStack(spacing: 1) {
                         Text(day.formatted(.dateTime.weekday(.narrow)))
                             .font(.system(size: 9, weight: .semibold))
                             .foregroundStyle(.white.opacity(0.4))
                         Text("\(cal.component(.day, from: day))")
-                            .font(.system(size: 12, weight: isToday || isSelected ? .bold : .medium, design: .rounded))
-                            .frame(width: 22, height: 22)
+                            .font(.system(size: 11, weight: isToday || isSelected ? .bold : .medium, design: .rounded))
+                            .frame(width: 19, height: 19)
                             .background(Circle().fill(circleColor(isToday: isToday, isSelected: isSelected)))
                             .foregroundStyle(numberColor(day: day, today: today, isToday: isToday, isSelected: isSelected))
                         Circle()

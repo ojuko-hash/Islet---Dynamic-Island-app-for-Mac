@@ -2,6 +2,15 @@ import AppKit
 import SwiftUI
 import CoreImage
 
+/// Light taps from the Force Touch trackpad, if turned on in Settings. macOS plays them only while
+/// a finger is on the trackpad.
+enum Haptics {
+    static func play(_ pattern: NSHapticFeedbackManager.FeedbackPattern) {
+        guard AppSettings.shared.haptics else { return }
+        NSHapticFeedbackManager.defaultPerformer.perform(pattern, performanceTime: .now)
+    }
+}
+
 extension NSImage {
     /// Average colour of the image, pushed bright & saturated enough to read on black.
     ///
