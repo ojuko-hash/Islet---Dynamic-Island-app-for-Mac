@@ -76,6 +76,9 @@ final class NotchViewModel: ObservableObject {
     /// Sub-point correction that lines the island up with a notch centred on a half point.
     @Published var centerNudge: CGFloat = 0
 
+    /// How far inside the hardware notch the resting island waits.
+    static let tuck: CGFloat = 4
+
     static let expandedWidth: CGFloat = 532
     /// Each tab is only as tall as it needs to be.
     static func expandedHeight(for tab: NotchTab) -> CGFloat {
@@ -188,7 +191,7 @@ final class NotchViewModel: ObservableObject {
         // Room for the countdown beside the waveform when a timer is on.
         // The two share the right-hand slot (see NotchRootView), to stay clear of the menu bar icons.
         // Beside a hardware notch the pair needs 10 pt more, or the digits become too small to read.
-        case .media: return notchSize.height + (hasPhysicalNotch && settings.timerEnabled && timer.isActive ? 20 : 8)
+        case .media: return notchSize.height + (hasPhysicalNotch && settings.timerEnabled && timer.isActive ? 20 : -2)
         case .timer, .meeting: return 58
         case .download: return 50
         case .idle, .expanded: return 0
@@ -221,9 +224,12 @@ final class NotchViewModel: ObservableObject {
         let side = sideWidth(for: mode)
         let rest = restingSize
         let boost: CGFloat = hovering ? 1 : 0
-        let size = CGSize(width: rest.width + side * 2 + boost * 8, height: rest.height + boost * 3)
+        var size = CGSize(width: rest.width + side * 2 + boost * 8, height: rest.height + boost * 3)
         // At rest beside a hardware notch there are no flares: the island is exactly the notch.
         let flush = mode == .idle && hasPhysicalNotch && !hovering
+        // macOS reports the notch with a little clearance, so the cut-out itself can be slightly
+        // smaller. Wait just inside it, where nothing can show, unless Settings asks for more.
+        if flush, rest == n { size = CGSize(width: n.width - 2 * Self.tuck, height: n.height - Self.tuck) }
         let visible = !(mode == .idle && !hasPhysicalNotch && settings.hideIdleNotch && !hovering && !dropTargeted)
         return NotchLayout(mode: mode, size: size, topRadius: flush ? 0 : 5, bottomRadius: mode == .idle ? 10 : 12,
                            side: side, visible: visible)

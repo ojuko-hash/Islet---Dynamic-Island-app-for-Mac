@@ -214,9 +214,15 @@ extension SelfTest {
         settings.islandWidthOffset = 0; settings.islandHeightOffset = 0
         let still = NotchViewModel(settings: settings, media: NowPlayingService(), timer: TimerService())
         still.notchSize = g.size; still.hasPhysicalNotch = true
-        check("at rest the island is exactly the notch, with no flares", still.layout().size == g.size && still.layout().topRadius == 0)
+        func hidden() -> Bool {
+            let l = still.layout()
+            return l.size.width < g.size.width && l.size.height < g.size.height && l.topRadius == 0
+        }
+        check("at rest the island waits inside the notch, with no flares", hidden())
         still.expand(); still.collapse()
-        check("after closing it is exactly the notch again", still.layout().size == g.size && still.layout().topRadius == 0)
+        check("after closing it is inside the notch again", hidden())
+        settings.islandWidthOffset = 2
+        check("the size sliders still make it bigger", still.layout().size.width == g.size.width + 2)
         settings.islandWidthOffset = savedSize.0; settings.islandHeightOffset = savedSize.1
 
         // ── Pomodoro

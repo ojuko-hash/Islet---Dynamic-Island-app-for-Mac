@@ -1,6 +1,6 @@
 # Islet: a Dynamic Island for the Mac
 
-A native SwiftUI + AppKit menu bar app that turns the notch into a live, interactive island. At rest it is exactly the size of the notch, as reported by macOS; activities and the open island grow out of it and return to it. On displays without a notch it draws a matching black island at the top of the screen.
+A native SwiftUI + AppKit menu bar app that turns the notch into a live, interactive island. At rest it waits just inside the notch, whose size it reads from macOS; activities and the open island grow out of it and return to it. On displays without a notch it draws a matching black island at the top of the screen.
 
 ## Features
 | | |

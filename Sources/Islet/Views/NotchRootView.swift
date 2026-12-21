@@ -110,7 +110,7 @@ struct NotchRootView: View {
             let tight = vm.hasPhysicalNotch
             SideActivity(notchWidth: vm.notchSize.width, height: layout.size.height,
                          centerGap: withTimer && !tight ? 24 : nil) {
-                ArtworkThumb(size: layout.size.height - 10, corner: 6)
+                ArtworkThumb(size: vm.notchSize.height - 12, corner: 5)
             } trailing: {
                 HStack(spacing: withTimer && tight ? 3 : 6) {
                     if withTimer {

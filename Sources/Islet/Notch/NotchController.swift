@@ -385,8 +385,8 @@ final class NotchController {
     private func hitRect() -> NSRect {
         guard let s = screen else { return .zero }
         let l = vm.layout()
-        let w = l.size.width + l.topRadius * 2
-        let h = l.size.height
+        let w = max(l.size.width + l.topRadius * 2, vm.notchSize.width)
+        let h = max(l.size.height, vm.notchSize.height)
         let r = NSRect(x: notchMidX - w / 2, y: s.frame.maxY - h, width: w, height: h + 2)
         return vm.isExpanded ? r.insetBy(dx: -8, dy: -8) : r.insetBy(dx: -6, dy: -4)
     }
