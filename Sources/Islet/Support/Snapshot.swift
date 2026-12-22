@@ -64,6 +64,12 @@ import EventKit
         shot("4-charging") { $0.hud = .power(level: 82, pluggedIn: true) }
         shot("5-airpods") { $0.hud = .bluetooth(name: "AirPods Pro", connected: true, symbol: "airpodspro") }
         shot("5-camera") { $0.hud = .capture(camera: true, mic: true) }
+        shot("5-bright-low") { $0.hud = .brightness(level: 0.15) }
+        shot("5-bright-high") { $0.hud = .brightness(level: 1) }
+        shot("5-lowbattery") { $0.hud = .lowBattery(level: 10) }
+        shot("5-drop-sending") { $0.hud = .airDrop(.sending) }
+        shot("5-drop-sent") { $0.hud = .airDrop(.sent) }
+        shot("5-drop-received") { $0.hud = .airDrop(.received(name: "Holiday.jpg", count: 1)) }
         shot("5-mic") { $0.hud = .capture(camera: false, mic: true) }
         shot("5-airpods-pill") { $0.hasPhysicalNotch = false; $0.hud = .bluetooth(name: "AirPods Pro", connected: true, symbol: "airpodspro") }
         shot("6-home") { $0.state = .expanded; $0.tab = .home }

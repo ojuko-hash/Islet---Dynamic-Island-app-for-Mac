@@ -37,10 +37,14 @@ enum HUDKind: Equatable {
     case downloadDone(name: String)
     case pomodoro(TimerService.Phase)
     case capture(camera: Bool, mic: Bool)
+    case brightness(level: Float)
+    case airDrop(AirDropService.Event)
 
     var sideWidth: CGFloat {
         switch self {
-        case .volume: 64
+        case .volume, .brightness: 64
+        case .airDrop(.received): 92
+        case .airDrop: 70
         case .bluetooth, .downloadDone: 92
         case .shelf: 44
         case .pomodoro: 80

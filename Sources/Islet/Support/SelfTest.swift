@@ -225,6 +225,30 @@ extension SelfTest {
         check("the size sliders still make it bigger", still.layout().size.width == g.size.width + 2)
         settings.islandWidthOffset = savedSize.0; settings.islandHeightOffset = savedSize.1
 
+        // ── Brightness & AirDrop
+        print("— Brightness & AirDrop")
+        check("a brightness key press is announced", BrightnessService.isDeliberate(level: 0.5625, at: 10, history: [(1, 0.5)]))
+        let drift = (0..<20).map { (time: 10 + Double($0) * 0.1, level: Float(0.5 + Double($0) * 0.002)) }
+        check("slow light-sensor drift isn't", !BrightnessService.isDeliberate(level: 0.54, at: 12, history: drift))
+        let inbox = FileManager.default.temporaryDirectory.appendingPathComponent("islet-drop-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: inbox) }
+        let drop = AirDropService()
+        var dropped: [AirDropService.Event] = []
+        drop.onEvent = { dropped.append($0) }
+        drop.startWatching(folder: inbox); spin(0.3)
+        func arrive(_ name: String, from agent: String) {
+            let url = inbox.appendingPathComponent(name)
+            FileManager.default.createFile(atPath: url.path, contents: Data("x".utf8))
+            let tag = Array("0083;00000000;\(agent);".utf8)
+            setxattr(url.path, "com.apple.quarantine", tag, tag.count, 0, 0)
+        }
+        arrive("page.pdf", from: "Safari"); spin(1.0)
+        check("a browser download isn't mistaken for AirDrop", dropped.isEmpty)
+        arrive("a.jpg", from: "sharingd"); arrive("b.jpg", from: "sharingd"); spin(1.0)
+        check("two files received together make one alert", dropped == [.received(name: "a.jpg", count: 2)])
+        drop.stopWatching()
+
         // ── Pomodoro
         print("— Pomodoro")
         let saved = (settings.pomodoroRounds, settings.pomodoroAutoStart)

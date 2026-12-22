@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let volume = VolumeService()
     let bluetooth = BluetoothService()
     let capture = CaptureService()
+    let brightness = BrightnessService()
     let calendar = CalendarService()
     let shelf = ShelfStore()
     let clipboard = ClipboardService()
@@ -45,6 +46,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         volume.start()
         setupStatusItem()
         observeSleep()
+
+        // For design checks: `Islet -debugAlerts YES` plays every alert, one after another.
+        if UserDefaults.standard.bool(forKey: "debugAlerts") {
+            let alerts: [HUDKind] = [
+                .brightness(level: 0.3), .brightness(level: 0.65), .brightness(level: 1),
+                .volume(level: 0.3, muted: false), .volume(level: 1, muted: false),
+                .airDrop(.sending), .airDrop(.sent), .airDrop(.received(name: "Holiday.jpg", count: 1)),
+                .power(level: 82, pluggedIn: true), .lowBattery(level: 10),
+                .bluetooth(name: "AirPods Pro", connected: true, symbol: "airpodspro"),
+                .downloadDone(name: "report.pdf"), .capture(camera: true, mic: true), .timerDone]
+            for (i, alert) in alerts.enumerated() {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5 + Double(i) * 1.6) { self.vm.showHUD(alert, duration: 1.7) }
+            }
+        }
 
         // For design checks: `Islet -debugOpen timer` opens that tab and keeps it open.
         if let tab = UserDefaults.standard.string(forKey: "debugOpen").flatMap(NotchTab.init(rawValue:)) {
@@ -107,6 +122,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self, self.settings.bluetoothHUD else { return }
             self.vm.showHUD(kind, duration: 3)
         }
+        brightness.onChange = { [weak self] level in
+            guard let self, self.settings.brightnessHUD else { return }
+            self.vm.showHUD(.brightness(level: level), duration: 1.6)
+        }
+        shelf.drop.onEvent = { [weak self] event in
+            guard let self, self.settings.airDropHUD else { return }
+            self.vm.showHUD(.airDrop(event), duration: event == .sending ? 5 : 3.5)
+        }
         capture.ownCameraInUse = { [weak self] in self?.camera.inUse ?? false }
         capture.onChange = { [weak self] camera, mic in
             self?.vm.showHUD(.capture(camera: camera, mic: mic), duration: camera || mic ? 3 : 1.6)
@@ -122,6 +145,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         downloads.onFinish = { [weak self] url in
             guard let self else { return }
             if self.settings.downloadsToShelf && self.settings.shelfEnabled { self.shelf.add([url]) }
+            if self.settings.airDropHUD, AirDropService.cameByAirDrop(url) { return }   // has its own alert
             self.vm.showHUD(.downloadDone(name: url.lastPathComponent), duration: 3.5)
         }
     }
@@ -157,6 +181,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }.store(in: &bag)
         settings.$captureHUD.removeDuplicates().sink { [weak self] on in
             on ? self?.capture.start() : self?.capture.stop()
+        }.store(in: &bag)
+        settings.$brightnessHUD.removeDuplicates().filter { $0 }
+            .sink { [weak self] _ in self?.brightness.start() }.store(in: &bag)
+        settings.$airDropHUD.removeDuplicates().sink { [weak self] on in
+            on ? self?.shelf.drop.startWatching() : self?.shelf.drop.stopWatching()
         }.store(in: &bag)
         // Any toggle can change which tabs exist → refresh the island.
         settings.objectWillChange.sink { [weak self] _ in

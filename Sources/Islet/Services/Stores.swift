@@ -161,6 +161,7 @@ enum MeetingLinks {
 
 final class ShelfStore: ObservableObject {
     @Published private(set) var items: [URL] = []
+    let drop = AirDropService()
     private let key = "shelfItems"
 
     init() {
@@ -180,9 +181,7 @@ final class ShelfStore: ObservableObject {
     func reveal(_ urls: [URL]) { NSWorkspace.shared.activateFileViewerSelecting(urls) }
 
     func airDrop(_ urls: [URL]) {
-        guard !urls.isEmpty, let service = NSSharingService(named: .sendViaAirDrop) else { return }
-        NSApp.activate(ignoringOtherApps: true)
-        service.perform(withItems: urls)
+        drop.send(urls)
     }
 
     func share(_ urls: [URL], from view: NSView?) {

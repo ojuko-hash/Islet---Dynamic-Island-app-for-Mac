@@ -103,6 +103,8 @@ struct SettingsView: View {
 
             Section("Live activities") {
                 Toggle(isOn: $settings.volumeHUD) { Label("Volume changes", systemImage: "speaker.wave.2") }
+                Toggle(isOn: $settings.brightnessHUD) { Label("Brightness changes", systemImage: "sun.max") }
+                Toggle(isOn: $settings.airDropHUD) { Label("AirDrop", systemImage: "airplayaudio") }
                 Toggle(isOn: $settings.batteryHUD) { Label("Charging & low battery", systemImage: "bolt") }
                 Toggle(isOn: $settings.captureHUD) { Label("Camera & microphone in use", systemImage: "video") }
                 Toggle(isOn: $settings.bluetoothHUD) { Label("Bluetooth devices (AirPods…)", systemImage: "airpods") }

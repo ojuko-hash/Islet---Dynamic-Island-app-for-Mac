@@ -111,6 +111,10 @@ struct NotchRootView: View {
             SideActivity(notchWidth: vm.notchSize.width, height: layout.size.height,
                          centerGap: withTimer && !tight ? 24 : nil) {
                 ArtworkThumb(size: vm.notchSize.height - 12, corner: 5)
+                    // A new song's cover pops in over the last one.
+                    .id(media.info?.title)
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.4).combined(with: .opacity))
+                    .animation(motion(opening: true), value: media.info?.title)
             } trailing: {
                 HStack(spacing: withTimer && tight ? 3 : 6) {
                     if withTimer {
@@ -211,26 +215,52 @@ struct HUDActivity: View {
 
     var body: some View {
         SideActivity(notchWidth: notchWidth, height: height) {
-            Image(systemName: symbol)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(tint)
-                .contentTransition(.symbolEffect(.replace))
+            glyph
         } trailing: {
             trailing
+        }
+    }
+
+    private func airDropText(_ text: String, _ color: Color) -> some View {
+        Text(text).font(.system(size: 11, weight: .semibold, design: .rounded)).foregroundStyle(color).lineLimit(1)
+    }
+
+    /// The animated symbol on the left.
+    @ViewBuilder private var glyph: some View {
+        switch kind {
+        case .brightness(let level): SunGlyph(level: level)
+        case .volume(let level, let muted):
+            // The waves fill in and out with the level.
+            Image(systemName: muted || level == 0 ? "speaker.slash.fill" : "speaker.wave.3.fill", variableValue: Double(level))
+                .font(.system(size: 13, weight: .semibold))
+                .contentTransition(.symbolEffect(.replace))
+                .animation(.easeOut(duration: 0.2), value: level)
+        case .power(let level, let plugged): ChargeGlyph(level: level, pluggedIn: plugged).id(plugged)
+        case .lowBattery(let level): ChargeGlyph(level: level, pluggedIn: false).id("low")
+        case .airDrop(let event): AirDropGlyph(event: event)
+        case .timerDone: PopSymbol(name: symbol, tint: tint, times: 3)
+        default: PopSymbol(name: symbol, tint: tint).id(symbol)
         }
     }
 
     @ViewBuilder private var trailing: some View {
         switch kind {
         case .volume(let level, let muted):
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color.white.opacity(0.2))
-                    Capsule().fill(Color.white).frame(width: geo.size.width * CGFloat(muted ? 0 : level))
+            LevelBar(level: muted ? 0 : level)
+        case .brightness(let level):
+            LevelBar(level: level, tint: Color(red: 1, green: 0.9, blue: 0.55))
+        case .airDrop(let event):
+            switch event {
+            case .sending: airDropText("AirDrop", .white)
+            case .sent: airDropText("Sent", .blue)
+            case .failed: airDropText("Not sent", .red)
+            case .received(let name, let count):
+                VStack(alignment: .trailing, spacing: 0) {
+                    Text(count > 1 ? "\(count) items" : name).font(.system(size: 10, weight: .semibold))
+                        .lineLimit(1).truncationMode(.middle)
+                    Text("Received").font(.system(size: 9, weight: .medium)).foregroundStyle(.blue)
                 }
             }
-            .frame(width: 44, height: 5)
-            .animation(.easeOut(duration: 0.15), value: level)
         case .power(let level, let plugged):
             Text("\(level)%").font(.system(size: 12, weight: .semibold, design: .rounded))
                 .foregroundStyle(plugged ? .green : .white)
@@ -262,11 +292,7 @@ struct HUDActivity: View {
 
     private var symbol: String {
         switch kind {
-        case .volume(let level, let muted):
-            if muted || level == 0 { return "speaker.slash.fill" }
-            return level < 0.33 ? "speaker.wave.1.fill" : level < 0.66 ? "speaker.wave.2.fill" : "speaker.wave.3.fill"
-        case .power(_, let plugged): return plugged ? "bolt.fill" : "powerplug.portrait"
-        case .lowBattery: return "battery.25percent"
+        case .volume, .brightness, .airDrop, .power, .lowBattery: return ""   // drawn by their own glyphs
         case .bluetooth(_, _, let symbol): return symbol
         case .timerDone: return "timer"
         case .shelf: return "tray.and.arrow.down.fill"

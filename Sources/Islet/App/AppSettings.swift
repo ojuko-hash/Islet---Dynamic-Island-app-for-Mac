@@ -19,6 +19,8 @@ final class AppSettings: ObservableObject {
     @Published var batteryHUD: Bool { didSet { d.set(batteryHUD, forKey: "batteryHUD") } }
     @Published var volumeHUD: Bool { didSet { d.set(volumeHUD, forKey: "volumeHUD") } }
     @Published var bluetoothHUD: Bool { didSet { d.set(bluetoothHUD, forKey: "bluetoothHUD") } }
+    @Published var brightnessHUD: Bool { didSet { d.set(brightnessHUD, forKey: "brightnessHUD") } }
+    @Published var airDropHUD: Bool { didSet { d.set(airDropHUD, forKey: "airDropHUD") } }
     @Published var captureHUD: Bool { didSet { d.set(captureHUD, forKey: "captureHUD") } }
     @Published var showVisualizer: Bool { didSet { d.set(showVisualizer, forKey: "showVisualizer") } }
 
@@ -71,7 +73,7 @@ final class AppSettings: ObservableObject {
         d.register(defaults: [
             "mediaEnabled": true, "calendarEnabled": true, "shelfEnabled": true,
             "clipboardEnabled": true, "clipboardImages": true, "timerEnabled": true, "mirrorEnabled": true,
-            "batteryHUD": true, "volumeHUD": true, "bluetoothHUD": true, "captureHUD": true, "islandWidthOffset": 0.0, "islandHeightOffset": 0.0, "showVisualizer": true,
+            "batteryHUD": true, "volumeHUD": true, "bluetoothHUD": true, "captureHUD": true, "brightnessHUD": true, "airDropHUD": true, "islandWidthOffset": 0.0, "islandHeightOffset": 0.0, "showVisualizer": true,
             "expandOnHover": true, "hoverDelay": 0.12, "haptics": true, "hideIdleNotch": false, "lingerSeconds": 8.0,
             "meetingAlerts": true, "meetingLeadMinutes": 5.0,
             "downloadsEnabled": true, "downloadsToShelf": true,
@@ -89,6 +91,8 @@ final class AppSettings: ObservableObject {
         batteryHUD = d.bool(forKey: "batteryHUD")
         volumeHUD = d.bool(forKey: "volumeHUD")
         bluetoothHUD = d.bool(forKey: "bluetoothHUD")
+        brightnessHUD = d.bool(forKey: "brightnessHUD")
+        airDropHUD = d.bool(forKey: "airDropHUD")
         captureHUD = d.bool(forKey: "captureHUD")
         islandWidthOffset = d.double(forKey: "islandWidthOffset")
         islandHeightOffset = d.double(forKey: "islandHeightOffset")
