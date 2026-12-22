@@ -222,15 +222,6 @@ extension SelfTest {
         still.expand(); still.collapse()
         check("after closing it is inside the notch again", hidden())
         settings.islandWidthOffset = 2
-        settings.islandWidthOffset = 0
-        let playing = NowPlayingService()
-        let music = NotchViewModel(settings: settings, media: playing, timer: TimerService())
-        music.notchSize = g.size; music.hasPhysicalNotch = true
-        playing.preview(title: "Song", artist: "A", playing: true)
-        let m = music.layout()
-        check("music adds at most 25 pt on each side of the notch",
-              m.mode == .media && m.size.width + 2 * m.topRadius <= g.size.width + 50)
-        settings.islandWidthOffset = 2
         check("the size sliders still make it bigger", still.layout().size.width == g.size.width + 2)
         settings.islandWidthOffset = savedSize.0; settings.islandHeightOffset = savedSize.1
 

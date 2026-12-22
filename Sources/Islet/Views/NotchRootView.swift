@@ -109,15 +109,15 @@ struct NotchRootView: View {
             // is free, so the pair can extend into it; with a notch the countdown shrinks to fit.
             let tight = vm.hasPhysicalNotch
             SideActivity(notchWidth: vm.notchSize.width, height: layout.size.height,
-                         centerGap: withTimer && !tight ? 24 : nil, edge: 4) {
-                ArtworkThumb(size: 16, corner: 4)
+                         centerGap: withTimer && !tight ? 24 : nil) {
+                ArtworkThumb(size: vm.notchSize.height - 12, corner: 5)
             } trailing: {
                 HStack(spacing: withTimer && tight ? 3 : 6) {
                     if withTimer {
                         TimerCountdown(compact: false, shrinkToFit: tight)
                             .transition(.opacity.combined(with: .scale(scale: 0.8, anchor: .trailing)))
                     }
-                    mediaIndicator(compact: true)
+                    mediaIndicator(compact: withTimer && tight)
                 }
             }
             .animation(.spring(response: 0.35, dampingFraction: 0.85), value: withTimer)
@@ -190,17 +190,15 @@ struct SideActivity<Leading: View, Trailing: View>: View {
     /// Space kept clear in the middle. Defaults to the notch width; Macs without a hardware notch
     /// can pass less so content may use the middle of the island without making it wider.
     var centerGap: CGFloat? = nil
-    /// Space between the content and the island's outer edges.
-    var edge: CGFloat = 8
     @ViewBuilder var leading: Leading
     @ViewBuilder var trailing: Trailing
 
     var body: some View {
         HStack(spacing: 0) {
-            leading.frame(maxWidth: .infinity, alignment: .leading).padding(.leading, edge)
+            leading.frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 7)
             // The full notch: anything under it would be hidden by the hardware.
             Color.clear.frame(width: centerGap ?? notchWidth)
-            trailing.frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, edge).padding(.leading, 2)
+            trailing.frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 8).padding(.leading, 2)
         }
         .frame(height: height)
     }
