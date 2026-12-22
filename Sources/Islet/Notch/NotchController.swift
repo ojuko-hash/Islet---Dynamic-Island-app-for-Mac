@@ -123,6 +123,7 @@ final class NotchController {
         reposition()
         hover.orderFrontRegardless()
         panel.orderFrontRegardless()
+        updateHoverArea()   // needs the panel on screen
         installMonitors()
         // The island's outline changes with what it shows; keep the hover area matched to it.
         layoutWatch = vm.objectWillChange.debounce(for: .milliseconds(50), scheduler: RunLoop.main)
@@ -137,8 +138,6 @@ final class NotchController {
             observers.append(workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 guard let self else { return }
                 if self.shouldShow && self.panel.isVisible { self.panel.orderFrontRegardless() }
-                // Beside a hardware notch a full-screen app never covers the island.
-                guard !self.vm.hasPhysicalNotch else { return }
                 self.updateFullscreenState()
                 // Full-screen transitions animate; look again once they settle.
                 for delay in [0.15, 0.4, 0.8, 1.2] {
@@ -147,12 +146,15 @@ final class NotchController {
             })
         }
         updateFullscreenState()
+        videoSetting = settings.$hideForVideo.dropFirst().receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.updateFullscreenState() }
     }
 
     deinit {
         (monitors + moveMonitors).forEach { NSEvent.removeMonitor($0) }
         safetyTimer?.invalidate()
         swipeTimer?.invalidate()
+        videoTimer?.invalidate()
     }
 
     // MARK: - Visibility
@@ -161,7 +163,11 @@ final class NotchController {
     private var userHidden = false
     /// Hidden because a full-screen window covers the top of the screen (Macs without a notch).
     private var fullscreenHidden = false
-    private var shouldShow: Bool { !userHidden && !fullscreenHidden }
+    /// The browser window playing a full-screen video, while the island is hidden for it.
+    private var videoWindow: CGWindowID?
+    private var videoTimer: Timer?
+    private var videoSetting: AnyCancellable?
+    private var shouldShow: Bool { !userHidden && !fullscreenHidden && videoWindow == nil }
 
     var isVisible: Bool { !userHidden }
 
@@ -211,14 +217,39 @@ final class NotchController {
 
     /// On Macs without a notch the island is drawn over the menu bar, which full-screen apps
     /// use for their own content (browser tabs, toolbars). Step aside while one is showing.
-    /// On notched Macs full-screen content sits below the notch, so nothing is covered.
+    /// On notched Macs full-screen content sits below the notch, so nothing is covered; there the
+    /// island steps aside only for full-screen browser videos.
     private func updateFullscreenState() {
+        updateVideoState()
+        guard !vm.hasPhysicalNotch || fullscreenHidden else { return }
         let state = currentFullscreenState()
         if state.coversIsland != fullscreenHidden {
             fullscreenHidden = state.coversIsland
             applyVisibility()
         }
         updateSwipeChecks(moving: state.moving)
+    }
+
+    private func updateVideoState() {
+        var state = FullscreenVideo.State(video: nil, browserFullscreen: false)
+        if settings.hideForVideo, vm.hasPhysicalNotch, let screen {
+            state = FullscreenVideo.current(on: screen, hiddenFor: videoWindow)
+        }
+        if state.video != videoWindow {
+            videoWindow = state.video
+            applyVisibility()
+        }
+        // Inside a full-screen browser a video can fill the screen without macOS announcing
+        // anything, so look once a second, but only while a browser is full screen.
+        if state.browserFullscreen, videoTimer == nil {
+            let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.updateVideoState() }
+            t.tolerance = 0.25
+            RunLoop.main.add(t, forMode: .common)
+            videoTimer = t
+        } else if !state.browserFullscreen, let t = videoTimer {
+            t.invalidate()
+            videoTimer = nil
+        }
     }
 
     private func updateSwipeChecks(moving: Bool) {

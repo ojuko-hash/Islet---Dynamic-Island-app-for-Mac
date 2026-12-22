@@ -249,6 +249,30 @@ extension SelfTest {
         check("two files received together make one alert", dropped == [.received(name: "a.jpg", count: 2)])
         drop.stopWatching()
 
+        // ── Full-screen video (window layouts measured from Brave on a notched MacBook Air)
+        print("— Full-screen video")
+        let display = CGRect(x: 0, y: 0, width: 1470, height: 956)
+        typealias W = FullscreenVideo.Window
+        func video(_ windows: [W], desktop: Bool = false, playing: Bool = true, hiddenFor: CGWindowID? = nil) -> FullscreenVideo.State {
+            FullscreenVideo.state(windows: windows, onDesktop: desktop, screen: display, top: 32, current: hiddenFor,
+                                  isBrowser: { $0 == 7 }, isPlaying: { _ in playing })
+        }
+        func full(_ id: CGWindowID, owner: pid_t = 7, x: CGFloat = 0) -> W { W(id: id, owner: owner, bounds: CGRect(x: x, y: 33, width: 1470, height: 923)) }
+        let tabs = [W(id: 1, owner: 7, bounds: CGRect(x: 0, y: 33, width: 1470, height: 40)),
+                    W(id: 2, owner: 7, bounds: CGRect(x: 0, y: 73, width: 1470, height: 41)),
+                    W(id: 3, owner: 7, bounds: CGRect(x: 0, y: 33, width: 1470, height: 117)),
+                    W(id: 4, owner: 7, bounds: CGRect(x: 0, y: 114, width: 1470, height: 842))]
+        check("a full-screen browser video hides the island", video([full(4)]).video == 4)
+        check("full-screen browsing with a video in the page doesn't", video(tabs) == .init(video: nil, browserFullscreen: true))
+        check("a zoomed browser window on the desktop doesn't", video([full(4)], desktop: true) == .init(video: nil, browserFullscreen: false))
+        check("a full-screen page with nothing playing doesn't", video([full(4)], playing: false).video == nil)
+        check("pausing keeps it hidden", video([full(4)], playing: false, hiddenFor: 4).video == 4)
+        check("leaving the video brings it back", video(tabs, hiddenFor: 4).video == nil)
+        check("other full-screen apps are left alone", video([full(9, owner: 8)]) == .init(video: nil, browserFullscreen: false))
+        check("a browser on another Space is ignored", video([full(4, x: 1534)]).video == nil)
+        check("a half-finished swipe changes nothing", video([full(4, x: 20)], hiddenFor: 4) == .init(video: 4, browserFullscreen: true)
+              && video([full(4, x: 20)]).video == nil)
+
         // ── Pomodoro
         print("— Pomodoro")
         let saved = (settings.pomodoroRounds, settings.pomodoroAutoStart)

@@ -25,6 +25,7 @@ final class AppSettings: ObservableObject {
     @Published var showVisualizer: Bool { didSet { d.set(showVisualizer, forKey: "showVisualizer") } }
 
     // Behaviour
+    @Published var hideForVideo: Bool { didSet { d.set(hideForVideo, forKey: "hideForVideo") } }
     @Published var expandOnHover: Bool { didSet { d.set(expandOnHover, forKey: "expandOnHover") } }
     @Published var hoverDelay: Double { didSet { d.set(hoverDelay, forKey: "hoverDelay") } }
     @Published var haptics: Bool { didSet { d.set(haptics, forKey: "haptics") } }
@@ -74,7 +75,7 @@ final class AppSettings: ObservableObject {
             "mediaEnabled": true, "calendarEnabled": true, "shelfEnabled": true,
             "clipboardEnabled": true, "clipboardImages": true, "timerEnabled": true, "mirrorEnabled": true,
             "batteryHUD": true, "volumeHUD": true, "bluetoothHUD": true, "captureHUD": true, "brightnessHUD": true, "airDropHUD": true, "islandWidthOffset": 0.0, "islandHeightOffset": 0.0, "showVisualizer": true,
-            "expandOnHover": true, "hoverDelay": 0.12, "haptics": true, "hideIdleNotch": false, "lingerSeconds": 8.0,
+            "expandOnHover": true, "hideForVideo": true, "hoverDelay": 0.12, "haptics": true, "hideIdleNotch": false, "lingerSeconds": 8.0,
             "meetingAlerts": true, "meetingLeadMinutes": 5.0,
             "downloadsEnabled": true, "downloadsToShelf": true,
             "pomodoroFocus": 25.0, "pomodoroShortBreak": 5.0, "pomodoroLongBreak": 15.0,
@@ -97,6 +98,7 @@ final class AppSettings: ObservableObject {
         islandWidthOffset = d.double(forKey: "islandWidthOffset")
         islandHeightOffset = d.double(forKey: "islandHeightOffset")
         showVisualizer = d.bool(forKey: "showVisualizer")
+        hideForVideo = d.bool(forKey: "hideForVideo")
         expandOnHover = d.bool(forKey: "expandOnHover")
         hoverDelay = d.double(forKey: "hoverDelay")
         haptics = d.bool(forKey: "haptics")

@@ -40,6 +40,7 @@ struct SettingsView: View {
                     }
                 }
                 Toggle("Haptic feedback", isOn: $settings.haptics)
+                Toggle("Hide during full-screen browser videos", isOn: $settings.hideForVideo)
                 Toggle("Hide the island when idle (Macs without a notch)", isOn: $settings.hideIdleNotch)
             }
 

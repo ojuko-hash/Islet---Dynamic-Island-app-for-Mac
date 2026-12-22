@@ -29,6 +29,7 @@ The capsule icon in the menu bar opens Settings, shows or hides the island, and 
 - Since macOS 15.4, Now Playing data is only available to Apple-signed processes. Islet loads a small helper library (`Helper/IsletMediaHelper.m`) into `/usr/bin/perl` to read it. That includes the cover art players supply, such as YouTube Music's cover in Brave, Chrome or Safari. It waits for change notifications rather than polling. If the helper can't load, Islet falls back to an osascript bridge, which can't read browser cover art.
 - If a player provides no cover art, Islet shows the app's icon.
 - On Macs without a notch, the island hides while a full-screen app is showing so it doesn't cover tabs or toolbars.
-- Brightness and keyboard-backlight HUDs are not replaced, because that needs private display APIs.
+- On notched Macs, the island hides while a browser plays a video in full screen, and stays hidden if you pause. It recognises this from window positions and from the browser asking macOS to keep the display awake, so it needs no permission. It checks once a second, only while a browser is full screen.
+- Brightness alerts use the private DisplayServices framework, because macOS has no public one. If an update removes it, they stop appearing. macOS's own brightness display still shows. Keyboard-backlight changes aren't covered.
 - Camera and microphone activity uses public device properties and needs no permission. macOS doesn't say publicly which app is using them.
 - At rest the only repeating check is the clipboard's change counter (every 1.5 s, paused during sleep), because macOS has no clipboard-changed event.
