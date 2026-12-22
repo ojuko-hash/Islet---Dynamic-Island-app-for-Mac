@@ -70,6 +70,7 @@ import EventKit
         shot("5-drop-sending") { $0.hud = .airDrop(.sending) }
         shot("5-drop-sent") { $0.hud = .airDrop(.sent) }
         shot("5-drop-received") { $0.hud = .airDrop(.received(name: "Holiday.jpg", count: 1)) }
+        shot("5-drop-failed") { $0.hud = .airDrop(.failed) }
         shot("5-mic") { $0.hud = .capture(camera: false, mic: true) }
         shot("5-airpods-pill") { $0.hasPhysicalNotch = false; $0.hud = .bluetooth(name: "AirPods Pro", connected: true, symbol: "airpodspro") }
         shot("6-home") { $0.state = .expanded; $0.tab = .home }

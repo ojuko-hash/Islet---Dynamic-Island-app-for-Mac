@@ -110,51 +110,88 @@ struct ChargeGlyph: View {
     }
 }
 
-/// AirDrop's rings: they spread out while sending and close in on arrival, then a tick (or cross).
+/// One disc of the AirDrop logo, with the wedge cut out of the bottom.
+struct AirDropDisc: Shape {
+    func path(in rect: CGRect) -> Path {
+        let centre = CGPoint(x: rect.midX, y: rect.midY)
+        var p = Path()
+        p.move(to: centre)
+        p.addArc(center: centre, radius: rect.width / 2, startAngle: .degrees(90 + 32), endAngle: .degrees(90 - 32), clockwise: false)
+        p.closeSubpath()
+        return p
+    }
+}
+
+/// The AirDrop logo, drawn to the proportions of macOS's icon because there is no system symbol for
+/// it. Sending: the rings spread from the dot, over and over. Received: they close in on it. Either
+/// way it ends as the whole logo, with a small pulse once the transfer is done.
 struct AirDropGlyph: View {
     let event: AirDropService.Event
-    @State private var moving = false
-    @State private var settled = false
+    /// How many parts of the logo have appeared (3 = all).
+    @State private var step = 0
+    @State private var pulse = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.staticBars) private var still
 
     var body: some View {
-        let done = settled || reduceMotion || still
+        let tint: Color = event == .failed ? .red : Color(red: 0.16, green: 0.56, blue: 1)
         ZStack {
-            if event == .sending || !done {
-                ForEach(0..<3, id: \.self) { i in
-                    Circle().stroke(Color.blue, lineWidth: 1.5)
-                        .frame(width: 20, height: 20)
-                        .scaleEffect(ring(i))
-                        .opacity(done && event == .sending ? 0.9 - Double(i) * 0.25 : moving == inward ? 0.95 : 0)
-                        .animation(reduceMotion ? nil
-                                   : .easeOut(duration: 0.9).repeatCount(event == .sending ? 4 : 1, autoreverses: false)
-                                       .delay(Double(i) * 0.22), value: moving)
-                }
-                Circle().fill(Color.blue).frame(width: 4, height: 4)
-            } else {
-                Image(systemName: event == .failed ? "xmark.circle.fill" : "checkmark.circle.fill")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(event == .failed ? .red : .blue)
-                    .transition(reduceMotion ? .opacity : .scale(scale: 0.3).combined(with: .opacity))
-            }
+            disc(size: 21, order: inward ? 1 : 3).foregroundStyle(tint.opacity(0.45))
+            disc(size: 13.5, order: 2).foregroundStyle(tint)
+            Circle().fill(.white).frame(width: 5.5, height: 5.5)
+                .scaleEffect(shows(inward ? 3 : 1) ? 1 : 0.1)
+                .opacity(shows(inward ? 3 : 1) ? 1 : 0)
         }
-        .frame(width: 20, height: 20)
-        .task(id: event) {
-            guard !reduceMotion, !still else { return }
-            moving = false; settled = false
-            try? await Task.sleep(for: .milliseconds(120))
-            moving = true
-            guard event != .sending else { return }
-            try? await Task.sleep(for: .milliseconds(event == .sent || event == .failed ? 250 : 900))
-            withAnimation(.spring(response: 0.35, dampingFraction: 0.55)) { settled = true }
-        }
+        .frame(width: 21, height: 21)
+        .scaleEffect(pulse ? 1.18 : 1)
+        .task(id: event) { await play() }
     }
 
     private var inward: Bool { if case .received = event { true } else { false } }
+    private func shows(_ order: Int) -> Bool { reduceMotion || still || step >= order }
 
-    private func ring(_ i: Int) -> CGFloat {
-        if reduceMotion || still { return 0.4 + 0.3 * CGFloat(i) }
-        return moving == inward ? 0.2 : 1
+    private func disc(size: CGFloat, order: Int) -> some View {
+        AirDropDisc()
+            .frame(width: size, height: size)
+            .scaleEffect(shows(order) ? 1 : inward ? 1.45 : 0.35)
+            .opacity(shows(order) ? 1 : 0)
+    }
+
+    /// Cancelled by SwiftUI as soon as the alert goes away.
+    private func play() async {
+        guard !reduceMotion, !still else { return }
+        func rest(_ ms: Int) async -> Bool {
+            do { try await Task.sleep(for: .milliseconds(ms)); return true } catch { return false }
+        }
+        switch event {
+        case .sending:
+            for round in 0..<4 {
+                if round > 0 { withAnimation(.easeIn(duration: 0.2)) { step = 1 } } else { step = 1 }
+                guard await rest(240) else { return }
+                for next in 2...3 {
+                    withAnimation(.spring(response: 0.4, dampingFraction: 0.75)) { step = next }
+                    guard await rest(200) else { return }
+                }
+                guard await rest(420) else { return }
+            }
+        case .received:
+            step = 0
+            guard await rest(150) else { return }
+            for next in 1...3 {
+                withAnimation(.spring(response: 0.42, dampingFraction: 0.8)) { step = next }
+                guard await rest(210) else { return }
+            }
+            await finish()
+        case .sent, .failed:
+            step = 3
+            guard await rest(150) else { return }
+            await finish()
+        }
+    }
+
+    private func finish() async {
+        withAnimation(.easeOut(duration: 0.14)) { pulse = true }
+        try? await Task.sleep(for: .milliseconds(140))
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.45)) { pulse = false }
     }
 }
