@@ -16,6 +16,9 @@ if CommandLine.arguments.contains("--selftest-linger") {
 if CommandLine.arguments.contains("--selftest-clipboard") {
     exit(SelfTest.clipboard())
 }
+if let i = CommandLine.arguments.firstIndex(of: "--login-item"), i + 1 < CommandLine.arguments.count {
+    exit(LoginItem.command(CommandLine.arguments[i + 1]))
+}
 let delegate = AppDelegate()
 app.delegate = delegate
 app.setActivationPolicy(.accessory)

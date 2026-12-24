@@ -359,7 +359,7 @@ final class ScoresService: ObservableObject {
     }
 
     /// How long each game keeps the notch when several starred teams are playing.
-    static let turn: TimeInterval = 10
+    static let turn: TimeInterval = 30
 
     /// Live games with a starred team, in the order the teams were starred.
     static func following(_ live: [Game], starred: [String]) -> [Game] {

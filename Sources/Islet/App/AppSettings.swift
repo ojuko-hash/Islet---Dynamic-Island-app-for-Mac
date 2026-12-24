@@ -74,7 +74,7 @@ final class AppSettings: ObservableObject {
         didSet {
             guard launchAtLogin != oldValue else { return }
             do {
-                if launchAtLogin { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+                try LoginItem.set(launchAtLogin)
             } catch {
                 NSLog("Islet: launch at login failed: \(error)")
             }
@@ -137,6 +137,7 @@ final class AppSettings: ObservableObject {
         scoresChampionsLeague = d.bool(forKey: "scoresChampionsLeague")
         // Stars used to belong to one league ("epl:364").
         starredTeams = (d.stringArray(forKey: "starredTeams") ?? []).map { $0.replacingOccurrences(of: "epl:", with: "football:") }
-        launchAtLogin = SMAppService.mainApp.status == .enabled
+        LoginItem.keepAfterUpdate()
+        launchAtLogin = LoginItem.isOn
     }
 }

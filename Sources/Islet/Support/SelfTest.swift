@@ -377,6 +377,12 @@ extension SelfTest {
         _ = sem.wait(timeout: .now() + 15)
         check("live Open-Meteo request works (London: \(live.map { "\($0.temperatureText) \($0.summary)" } ?? "no data"))", live != nil)
 
+        // ── Open at login
+        print("— Open at login")
+        check("an update that drops the login item gets it back", LoginItem.step(wanted: true, isOn: false, sameBuild: false) == .register)
+        check("removing it in System Settings is respected", LoginItem.step(wanted: true, isOn: false, sameBuild: true) == .forget)
+        check("it's never added unasked", LoginItem.step(wanted: false, isOn: false, sameBuild: false) == .nothing)
+
         // ── Scores
         print("— Scores")
         func feed(_ state: String, _ name: String, _ clock: String, _ period: Int, _ h: String, _ a: String, done: Bool = false) -> Data {
