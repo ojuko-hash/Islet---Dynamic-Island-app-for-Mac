@@ -377,6 +377,35 @@ extension SelfTest {
         _ = sem.wait(timeout: .now() + 15)
         check("live Open-Meteo request works (London: \(live.map { "\($0.temperatureText) \($0.summary)" } ?? "no data"))", live != nil)
 
+        // ── Album art
+        print("— Album art")
+        let player = NowPlayingService()
+        func picture(_ color: NSColor) -> String {
+            let img = NSImage(size: NSSize(width: 64, height: 64), flipped: false) { r in color.setFill(); r.fill(); return true }
+            return img.tiffRepresentation!.base64EncodedString()
+        }
+        func logo() -> String {   // Brave's stand-in, rebuilt from its thumbnail
+            var px = [UInt8](); for i in 0..<64 { px += BrowserLogo.brave[(i * 3)..<(i * 3 + 3)] + [255] }
+            let cg = CGImage(width: 8, height: 8, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: 32,
+                             space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                             provider: CGDataProvider(data: Data(px) as CFData)!, decode: nil, shouldInterpolate: false, intent: .defaultIntent)!
+            return NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:])!.base64EncodedString()
+        }
+        func song(_ title: String, _ art: String? = nil) {
+            var d: [String: Any] = ["title": title, "album": "A", "bundle": "com.brave.Browser", "playing": true]
+            d["art"] = art; player.receive(d)
+        }
+        song("One", picture(.systemBlue)); let blue = player.artwork
+        check("a song's cover is shown", blue != nil && !player.artworkIsAppIcon)
+        song("Two")
+        check("the last cover stays while the next one loads", player.artwork === blue && !player.artworkIsAppIcon)
+        song("Two", picture(.systemGreen)); let green = player.artwork; spin(NowPlayingService.coverGrace + 0.3)
+        check("a cover that arrives late is kept", green !== blue && player.artwork === green && !player.artworkIsAppIcon)
+        song("Two", logo())
+        check("Brave's logo never replaces a cover", player.artwork === green && !player.artworkIsAppIcon)
+        song("Three", logo()); spin(NowPlayingService.coverGrace + 0.3)
+        check("with no cover at all, the player's icon is shown", player.artwork !== green && player.artworkIsAppIcon)
+
         // ── Open at login
         print("— Open at login")
         check("an update that drops the login item gets it back", LoginItem.step(wanted: true, isOn: false, sameBuild: false) == .register)

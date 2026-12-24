@@ -35,7 +35,10 @@ final class NowPlayingService: ObservableObject {
     private var process: Process?
     private var buffer = Data()
     private var shouldRun = false
-    private var artworkKey = ""
+    /// The song the artwork belongs to, and the song whose real cover is showing.
+    private var artworkKey = "", coverKey = ""
+    /// How long the last cover stays up while the next song's is on its way.
+    static let coverGrace: TimeInterval = 1.5
     private let scriptQueue = DispatchQueue(label: "islet.nowplaying.applescript")
 
     func start() {
@@ -54,6 +57,8 @@ final class NowPlayingService: ObservableObject {
         buffer.removeAll()
         info = nil
         artwork = nil
+        artworkKey = ""
+        coverKey = ""
     }
 
     // MARK: Streaming
@@ -129,14 +134,15 @@ final class NowPlayingService: ObservableObject {
         while let nl = buffer.firstIndex(of: 0x0A) {
             let line = buffer.subdata(in: buffer.startIndex..<nl)
             buffer.removeSubrange(buffer.startIndex...nl)
-            if let obj = try? JSONSerialization.jsonObject(with: line) as? [String: Any] { handle(obj) }
+            if let obj = try? JSONSerialization.jsonObject(with: line) as? [String: Any] { receive(obj) }
         }
     }
 
-    private func handle(_ d: [String: Any]) {
+    /// One update from the bridge.
+    func receive(_ d: [String: Any]) {
         let title = d["title"] as? String ?? ""
         if d["none"] != nil || title.isEmpty {
-            if info != nil { info = nil; artwork = nil; artworkKey = "" }
+            if info != nil { info = nil; artwork = nil; artworkKey = ""; coverKey = "" }
             return
         }
         var n = NowPlayingInfo()
@@ -152,13 +158,21 @@ final class NowPlayingService: ObservableObject {
         n.bundleID = bundle.isEmpty ? nil : bundle
         if n != info { info = n }
 
-        if let b64 = d["art"] as? String, let data = Data(base64Encoded: b64), let img = NSImage(data: data) {
-            setArtwork(img, isIcon: false)
-            artworkKey = "\(bundle)|\(n.title)|\(n.album)"
-        } else {
-            let key = "\(bundle)|\(n.title)|\(n.album)"
-            if key != artworkKey { artworkKey = key; loadFallbackArtwork(for: n) }
+        let key = "\(bundle)|\(n.title)|\(n.album)"
+        if let b64 = d["art"] as? String, let data = Data(base64Encoded: b64), let img = NSImage(data: data),
+           !BrowserLogo.matches(img, from: bundle) {
+            artworkKey = key
+            showCover(img, for: key)
+        } else if key != artworkKey {
+            artworkKey = key
+            findCover(for: n, key: key)
         }
+    }
+
+    private func showCover(_ image: NSImage, for key: String) {
+        guard key == artworkKey else { return }   // the song changed meanwhile
+        coverKey = key
+        setArtwork(image, isIcon: false)
     }
 
     private func setArtwork(_ image: NSImage?, isIcon: Bool) {
@@ -167,13 +181,16 @@ final class NowPlayingService: ObservableObject {
         if let c = image?.vibrantAverageColor { accent = Color(nsColor: c) } else { accent = .white }
     }
 
-    private func loadFallbackArtwork(for n: NowPlayingInfo) {
-        let key = artworkKey
-        // Show the source app's icon right away, then try to fetch real cover art.
-        if let id = n.bundleID, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) {
-            setArtwork(NSWorkspace.shared.icon(forFile: url.path), isIcon: true)
+    /// A new song came without its cover. It often follows a moment later, so the last cover stays
+    /// up briefly; the player's icon only appears if none arrives.
+    private func findCover(for n: NowPlayingInfo, key: String) {
+        if artwork != nil, !artworkIsAppIcon {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.coverGrace) { [weak self] in
+                guard let self, self.artworkKey == key, self.coverKey != key else { return }
+                self.showAppIcon(of: n)
+            }
         } else {
-            setArtwork(nil, isIcon: true)
+            showAppIcon(of: n)
         }
         switch n.bundleID {
         case "com.spotify.client":
@@ -182,16 +199,24 @@ final class NowPlayingService: ObservableObject {
                       let url = URL(string: s) else { return }
                 URLSession.shared.dataTask(with: url) { data, _, _ in
                     guard let data, let img = NSImage(data: data) else { return }
-                    DispatchQueue.main.async { if self?.artworkKey == key { self?.setArtwork(img, isIcon: false) } }
+                    DispatchQueue.main.async { self?.showCover(img, for: key) }
                 }.resume()
             }
         case "com.apple.Music":
             scriptQueue.async { [weak self] in
                 guard let data = Self.runAppleScript("tell application \"Music\" to return raw data of artwork 1 of current track")?.data,
                       let img = NSImage(data: data) else { return }
-                DispatchQueue.main.async { if self?.artworkKey == key { self?.setArtwork(img, isIcon: false) } }
+                DispatchQueue.main.async { self?.showCover(img, for: key) }
             }
         default: break
+        }
+    }
+
+    private func showAppIcon(of n: NowPlayingInfo) {
+        if let id = n.bundleID, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) {
+            setArtwork(NSWorkspace.shared.icon(forFile: url.path), isIcon: true)
+        } else {
+            setArtwork(nil, isIcon: true)
         }
     }
 
@@ -287,7 +312,7 @@ final class NowPlayingService: ObservableObject {
     function n(info, k) { const v = get(info, k); return v ? v.doubleValue : 0; }
     function t(info, k) { const v = get(info, k); return v ? v.timeIntervalSince1970 : 0; }
     if (R.isNil()) { emit({ unsupported: true }); }
-    let last = '', lastArt = '', beat = 0;
+    let last = '', lastArt = '', lastSong = '', beat = 0;
     while (true) {
       try {
         const item = R.localNowPlayingItem;
@@ -304,6 +329,8 @@ final class NowPlayingService: ObservableObject {
           o = { title: s(info, 'Title'), artist: s(info, 'Artist'), album: s(info, 'Album'),
                 duration: n(info, 'Duration'), elapsed: n(info, 'ElapsedTime'), rate: n(info, 'PlaybackRate'),
                 ts: t(info, 'Timestamp'), playing: !!R.localIsPlaying, bundle: bundle };
+          const song = bundle + '|' + o.title + '|' + o.album;
+          if (song !== lastSong) { lastSong = song; lastArt = ''; }
           const artId = s(info, 'ArtworkIdentifier') || (o.title + '|' + o.album);
           if (artId !== lastArt) {
             const a = get(info, 'ArtworkData');
@@ -316,4 +343,30 @@ final class NowPlayingService: ObservableObject {
       delay(0.6);
     }
     """#
+}
+
+/// When a page has no cover, Brave hands macOS its own logo as if it were one.
+enum BrowserLogo {
+    /// Brave's logo at 8×8, RGB.
+    static let brave = [UInt8](Data(base64Encoded: "//////3+/bit/i0P/iMC/aeb//38//////z6/o9Z/XxZ/oh3/oVz/WdS/mZQ//j3//Dp/olP/ejb/dfA/crD/eHd/WhS/uTh/vn2/n09/tC4/sqy/ruu/se//VI5/vPx/////pVg/pZi/cOu/bmo/YBu/WlS/////////sit/04A/baS/aib/RkA/a2g/////////vj1/pdj/1EJ/ysJ/W1a/vPy/////////////////ayP/JuG////////////")!)
+
+    static func matches(_ image: NSImage, from bundle: String) -> Bool {
+        guard bundle.hasPrefix("com.brave."), let small = thumbnail(image) else { return false }
+        let difference = zip(small, brave).reduce(0) { $0 + abs(Int($1.0) - Int($1.1)) }
+        return difference / brave.count < 10
+    }
+
+    /// The image at 8×8 on white: enough to recognise a picture however it was compressed.
+    static func thumbnail(_ image: NSImage) -> [UInt8]? {
+        guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
+              let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let c = CGContext(data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 32, space: space,
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        let all = CGRect(x: 0, y: 0, width: 8, height: 8)
+        c.interpolationQuality = .high
+        c.setFillColor(.white); c.fill(all); c.draw(cg, in: all)
+        guard let raw = c.data else { return nil }
+        let bytes = UnsafeRawBufferPointer(start: raw, count: 256)
+        return (0..<256).filter { $0 % 4 != 3 }.map { bytes[$0] }
+    }
 }

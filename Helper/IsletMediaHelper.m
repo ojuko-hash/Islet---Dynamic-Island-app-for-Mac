@@ -80,7 +80,7 @@ static void Emit(NSDictionary *object) {
 }
 
 static void Loop(void) {
-    NSString *lastKey = nil, *lastArtKey = nil;
+    NSString *lastKey = nil, *lastArtKey = nil, *lastSong = nil;
     for (;;) {
         @autoreleasepool {
             NSDictionary *info = FetchInfo();
@@ -110,6 +110,14 @@ static void Loop(void) {
                     artKey = identifier.length ? identifier
                         : [NSString stringWithFormat:@"%@|%@|%lu", title, o[@"album"], (unsigned long)art.length];
                 }
+            }
+
+            // Songs from one album share a cover (and its identifier), so a new song always gets its
+            // cover sent again; otherwise Islet would think it has none.
+            NSString *song = title.length ? [NSString stringWithFormat:@"%@|%@|%@", o[@"bundle"], title, o[@"album"]] : @"";
+            if (![song isEqualToString:lastSong]) {
+                lastSong = song;
+                lastArtKey = nil;
             }
 
             NSData *keyData = [NSJSONSerialization dataWithJSONObject:o options:NSJSONWritingSortedKeys error:nil];
