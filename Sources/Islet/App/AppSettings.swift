@@ -65,7 +65,9 @@ final class AppSettings: ObservableObject {
     @Published var scoreAlerts: Bool { didSet { d.set(scoreAlerts, forKey: "scoreAlerts") } }
     @Published var scoresNBA: Bool { didSet { d.set(scoresNBA, forKey: "scoresNBA") } }
     @Published var scoresPremierLeague: Bool { didSet { d.set(scoresPremierLeague, forKey: "scoresPremierLeague") } }
-    /// "nba:13" style ids; the first one playing gets the notch.
+    @Published var scoresLaLiga: Bool { didSet { d.set(scoresLaLiga, forKey: "scoresLaLiga") } }
+    @Published var scoresChampionsLeague: Bool { didSet { d.set(scoresChampionsLeague, forKey: "scoresChampionsLeague") } }
+    /// "nba:13" and "football:364" style ids; the first one playing gets the notch.
     @Published var starredTeams: [String] { didSet { d.set(starredTeams, forKey: "starredTeams") } }
 
     @Published var launchAtLogin: Bool {
@@ -90,7 +92,7 @@ final class AppSettings: ObservableObject {
             "pomodoroFocus": 25.0, "pomodoroShortBreak": 5.0, "pomodoroLongBreak": 15.0,
             "pomodoroRounds": 4.0, "pomodoroAutoStart": true,
             "weatherEnabled": true, "weatherUnit": "auto", "weatherCity": "",
-            "scoresEnabled": false, "scoresBesideNotch": true, "scoreAlerts": true, "scoresNBA": true, "scoresPremierLeague": true,
+            "scoresEnabled": false, "scoresBesideNotch": true, "scoreAlerts": true, "scoresNBA": true, "scoresPremierLeague": true, "scoresLaLiga": true, "scoresChampionsLeague": true,
         ])
         mediaEnabled = d.bool(forKey: "mediaEnabled")
         calendarEnabled = d.bool(forKey: "calendarEnabled")
@@ -131,7 +133,10 @@ final class AppSettings: ObservableObject {
         scoreAlerts = d.bool(forKey: "scoreAlerts")
         scoresNBA = d.bool(forKey: "scoresNBA")
         scoresPremierLeague = d.bool(forKey: "scoresPremierLeague")
-        starredTeams = d.stringArray(forKey: "starredTeams") ?? []
+        scoresLaLiga = d.bool(forKey: "scoresLaLiga")
+        scoresChampionsLeague = d.bool(forKey: "scoresChampionsLeague")
+        // Stars used to belong to one league ("epl:364").
+        starredTeams = (d.stringArray(forKey: "starredTeams") ?? []).map { $0.replacingOccurrences(of: "epl:", with: "football:") }
         launchAtLogin = SMAppService.mainApp.status == .enabled
     }
 }

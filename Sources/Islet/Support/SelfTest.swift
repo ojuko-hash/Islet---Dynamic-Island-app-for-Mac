@@ -6,7 +6,7 @@ import AppKit
 enum SelfTest {
     static func sampleGame(_ league: League, _ home: String, _ away: String, _ h: Int, _ a: Int, _ state: Game.State, _ status: String,
                            start: Date = .now, paused: Bool = false) -> Game {
-        func team(_ t: String, _ color: String) -> Team { Team(id: "\(league.rawValue):\(t)", abbreviation: t, name: t, logo: nil, color: color) }
+        func team(_ t: String, _ color: String) -> Team { Team(id: league.teamPrefix + t, abbreviation: t, name: t, logo: nil, color: color) }
         return Game(id: "\(home)-\(away)", league: league, start: start, state: state, completed: state == .over, paused: paused,
                     home: team(home, "e20520"), away: team(away, "144992"), homeScore: h, awayScore: a, status: status)
     }
@@ -409,14 +409,20 @@ extension SelfTest {
               && moment(pl(1, 0), pl(1, 0, paused: true)) == .pause && moment(pl(1, 0), pl(1, 0, .over)) == .final)
         var abandoned = pl(0, 0, .over); abandoned.completed = false
         check("an abandoned game isn't called final", moment(pl(0, 0), abandoned) == nil)
-        let clock = Date(), mine = ["epl:ARS"]
+        let clock = Date(), mine = ["football:ARS"]
         func wait(_ g: [Game], _ stars: [String], open: Bool = false) -> TimeInterval? { ScoresService.delay(games: g, starred: stars, watching: open, now: clock) }
         check("a starred live game is checked every 15 s", wait([pl(0, 0)], mine) == 15)
         check("before kick-off it sleeps until then", wait([pl(0, 0, .upcoming, start: clock + 3600)], mine) == 3600)
         check("with no starred teams nothing is fetched", wait([pl(0, 0)], []) == nil)
-        check("an unstarred live game is only followed while the tab is open", wait([pl(0, 0)], ["epl:LIV"]) == 3 * 3600 && wait([pl(0, 0)], [], open: true) == 20)
+        check("an unstarred live game is only followed while the tab is open", wait([pl(0, 0)], ["football:LIV"]) == 3 * 3600 && wait([pl(0, 0)], [], open: true) == 20)
         check("starred live games come first", ScoresService.ordered([pl(0, 0, .over), hoops, pl(1, 1)], starred: mine).map(\.state) == [.live, .live, .over]
               && ScoresService.ordered([hoops, pl(1, 1)], starred: mine).first?.league == .premierLeague)
+        check("one star follows a club in every competition", sampleGame(.championsLeague, "ARS", "RMA", 0, 0, .live, "").involves(mine)
+              && !sampleGame(.nba, "ARS", "RMA", 0, 0, .live, "").involves(mine))
+        let days = [1_797_840_000.0, 1_798_876_800, 1_798_963_200].map(Date.init(timeIntervalSince1970:))   // Dec 21, Jan 2 and Jan 3, 08:00 UTC
+        check("between match days the next one is loaded", ScoresService.matchDay(in: days, now: days[0] + 3 * 86400) == "20270102")
+        check("late games still belong to the night they started", ScoresService.matchDay(in: days, now: days[1] + 23 * 3600) == "20270102"
+              && ScoresService.matchDay(in: days, now: days[1] + 25 * 3600) == "20270103" && ScoresService.matchDay(in: [], now: clock) == nil)
         let st = AppSettings.shared, svc = ScoresService(), wasOn = st.scoresEnabled
         let gameVM = NotchViewModel(settings: st, media: NowPlayingService(), timer: TimerService(), scores: svc)
         gameVM.hasPhysicalNotch = true; gameVM.notchSize = CGSize(width: 179, height: 32)
@@ -427,15 +433,24 @@ extension SelfTest {
         gameVM.collapse(); svc.preview([hoops], featured: hoops); st.scoresEnabled = false
         check("turning scores off clears the notch", gameVM.layout().mode == .idle)
         st.scoresEnabled = wasOn
+        let cup = [1_800_380_700.0, 1_800_388_800, 1_800_475_200].map { sampleGame(.championsLeague, "INT", "LIV", 0, 0, .upcoming, "", start: Date(timeIntervalSince1970: $0)) }
+        check("cup match days come from the fixtures", ScoresService.days(of: cup).map { ScoresService.matchDay(in: [$0], now: $0) } == ["20270119", "20270120"])
+        check("fixtures are looked up across the new year", ScoresService.months(from: days[0]) == ["202612", "202701", "202702"])
+        // The real thing, all four competitions at once.
+        let before = (st.scoresNBA, st.scoresPremierLeague, st.scoresLaLiga, st.scoresChampionsLeague)
+        (st.scoresNBA, st.scoresPremierLeague, st.scoresLaLiga, st.scoresChampionsLeague) = (true, true, true, true)
+        let real = ScoresService()
+        real.start(); real.watching = true
+        let deadline = Date() + 20
+        while real.games.count < 4, Date() < deadline { RunLoop.main.run(until: Date() + 0.2) }
         for league in League.allCases {
-            var found: [Game]?
-            let done = DispatchSemaphore(value: 0)
-            URLSession.shared.dataTask(with: URL(string: "https://site.api.espn.com/apis/site/v2/sports/\(league.path)/scoreboard")!) { data, _, _ in
-                found = data.flatMap { ScoresService.parse($0, league: league) }; done.signal()
-            }.resume()
-            _ = done.wait(timeout: .now() + 15)
-            check("the live \(league.title) feed reads (\(found?.count ?? 0) games)", found != nil)
+            let found = real.games[league] ?? []
+            let soonest = found.map(\.start).min().map { $0.formatted(.iso8601.year().month().day()) } ?? "none"
+            check("the live \(league.title) feed reads (\(found.count) games, from \(soonest))",
+                  !found.isEmpty && found.contains { $0.state != .over || $0.start > Date() - 2 * 86400 })
         }
+        real.stop()
+        (st.scoresNBA, st.scoresPremierLeague, st.scoresLaLiga, st.scoresChampionsLeague) = before
 
         print(failures == 0 ? "all passed" : "\(failures) failed")
         return failures == 0 ? 0 : 1

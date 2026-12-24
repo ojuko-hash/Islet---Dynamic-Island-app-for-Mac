@@ -169,8 +169,8 @@ struct ScoresTab: View {
     var body: some View {
         let list = scores.ordered(league)
         HStack(spacing: 10) {
-            if settings.scoresNBA && settings.scoresPremierLeague {
-                VStack(spacing: 4) { filter("All", nil); ForEach(League.allCases) { filter($0.short, $0) } }
+            if scores.enabled.count > 1 {
+                VStack(spacing: 1) { filter("All", nil); ForEach(scores.enabled) { filter($0.short, $0) } }
             }
             if list.isEmpty {
                 VStack(spacing: 6) {
@@ -196,9 +196,9 @@ struct ScoresTab: View {
 
     private func filter(_ title: String, _ value: League?) -> some View {
         Button { withAnimation(.easeOut(duration: 0.15)) { league = value } } label: {
-            Text(title).font(.system(size: 10, weight: .semibold, design: .rounded))
+            Text(title).font(.system(size: 9.5, weight: .semibold, design: .rounded)).lineLimit(1).fixedSize()
                 .foregroundStyle(league == value ? .white : .white.opacity(0.5))
-                .frame(width: 38, height: 24)
+                .frame(width: 44, height: 17)
                 .background(Capsule().fill(Color.white.opacity(league == value ? 0.18 : 0)))
                 .contentShape(Capsule())
         }
@@ -231,12 +231,13 @@ struct GameCard: View {
     private func score(_ n: Int) -> Int? { game.state == .upcoming || (game.state == .over && !game.completed) ? nil : n }
     private func loses(_ mine: Int, _ theirs: Int) -> Bool { game.state == .over && game.completed && mine < theirs }
 
-    /// "7:30 PM" today, "Sat 12:30" on another day, otherwise the clock or result.
+    /// "7:30 PM" today, "Sat 12:30" this week, "Jan 2 9:00 PM" after that, otherwise the clock or result.
     static func heading(_ game: Game, now: Date = .now) -> String {
         guard game.status.isEmpty else { return game.status }
         let time = game.start.formatted(date: .omitted, time: .shortened)
         return Calendar.current.isDate(game.start, inSameDayAs: now) ? time
-            : game.start.formatted(.dateTime.weekday(.abbreviated)) + " " + time
+            : game.start.timeIntervalSince(now) < 6 * 86400 ? game.start.formatted(.dateTime.weekday(.abbreviated)) + " " + time
+            : game.start.formatted(.dateTime.day().month(.abbreviated)) + " " + time
     }
 }
 
@@ -308,18 +309,22 @@ struct ScoresSection: View {
                 if settings.scoresNBA { teams(.nba) }
                 Toggle("Premier League", isOn: $settings.scoresPremierLeague)
                 if settings.scoresPremierLeague { teams(.premierLeague) }
+                Toggle("La Liga", isOn: $settings.scoresLaLiga)
+                if settings.scoresLaLiga { teams(.laLiga) }
+                Toggle("Champions League", isOn: $settings.scoresChampionsLeague)
+                if settings.scoresChampionsLeague { teams(.championsLeague) }
             }
         } header: {
             Text("Scores")
         } footer: {
-            Text("Only starred teams appear beside the notch. Scores come from ESPN's unofficial feed, which is asked for whole leagues, never for the teams you star.")
+            Text("Only starred teams appear beside the notch; a starred club counts in every competition. Scores come from ESPN's unofficial feed, which is asked for whole leagues, never for the teams you star.")
         }
         .onAppear { if settings.scoresEnabled { scores.loadTeams() } }
         .onChange(of: settings.scoresEnabled) { _, on in if on { scores.loadTeams() } }
     }
 
     private func teams(_ league: League) -> some View {
-        let count = settings.starredTeams.filter { $0.hasPrefix(league.rawValue + ":") }.count
+        let count = scores.teams[league]?.filter { settings.starredTeams.contains($0.id) }.count ?? 0
         return DisclosureGroup("\(league.short) teams" + (count > 0 ? " · \(count) starred" : "")) {
             if let list = scores.teams[league] {
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 6) {

@@ -2,17 +2,41 @@ import AppKit
 import Combine
 
 enum League: String, CaseIterable, Identifiable {
-    case nba, premierLeague = "epl"
+    case nba, premierLeague = "epl", laLiga = "laliga", championsLeague = "ucl"
     var id: String { rawValue }
-    var title: String { self == .nba ? "NBA" : "Premier League" }
-    var short: String { self == .nba ? "NBA" : "PL" }
-    var path: String { self == .nba ? "basketball/nba" : "soccer/eng.1" }
+    var title: String {
+        switch self {
+        case .nba: "NBA"
+        case .premierLeague: "Premier League"
+        case .laLiga: "La Liga"
+        case .championsLeague: "Champions League"
+        }
+    }
+    var short: String {
+        switch self {
+        case .nba: "NBA"
+        case .premierLeague: "PL"
+        case .laLiga: "La Liga"
+        case .championsLeague: "UCL"
+        }
+    }
+    var path: String {
+        switch self {
+        case .nba: "basketball/nba"
+        case .premierLeague: "soccer/eng.1"
+        case .laLiga: "soccer/esp.1"
+        case .championsLeague: "soccer/uefa.champions"
+        }
+    }
+    var isFootball: Bool { self != .nba }
+    /// Football clubs keep one id in every competition, so one star follows them everywhere.
+    var teamPrefix: String { isFootball ? "football:" : "nba:" }
     /// Football lists the home side first; the NBA lists the visitors first.
-    var homeFirst: Bool { self != .nba }
+    var homeFirst: Bool { isFootball }
 }
 
 struct Team: Equatable, Identifiable {
-    var id: String          // "nba:13", unique across leagues
+    var id: String          // "nba:13", "football:364"
     var abbreviation: String
     var name: String
     var logo: URL?
@@ -41,7 +65,7 @@ struct Game: Equatable, Identifiable {
     func involves(_ teams: [String]) -> Bool { teams.contains(home.id) || teams.contains(away.id) }
 }
 
-/// Live scores for the NBA and Premier League, from ESPN's public scoreboard feed.
+/// Live scores for the NBA and football, from ESPN's public scoreboard feed.
 ///
 /// The feed is unofficial: if it changes, scores disappear and nothing else is affected. Requests
 /// name only the league, never the starred teams, and carry no cookies. Islet asks often only while
@@ -66,6 +90,9 @@ final class ScoresService: ObservableObject {
     private let settings = AppSettings.shared
     private var running = false
     private var timer: Timer?
+    /// Each competition's match days, from the feed.
+    private var calendar: [League: [Date]] = [:]
+    private var lookedUp: [League: Date] = [:]
     private var due: [League: Date] = [:]
     private var updated: [League: Date] = [:]
     private var failures: [League: Int] = [:]
@@ -105,18 +132,35 @@ final class ScoresService: ObservableObject {
         else { settings.starredTeams.append(team.id) }
     }
 
-    private var enabled: [League] { League.allCases.filter { $0 == .nba ? settings.scoresNBA : settings.scoresPremierLeague } }
+    var enabled: [League] {
+        League.allCases.filter {
+            switch $0 {
+            case .nba: settings.scoresNBA
+            case .premierLeague: settings.scoresPremierLeague
+            case .laLiga: settings.scoresLaLiga
+            case .championsLeague: settings.scoresChampionsLeague
+            }
+        }
+    }
 
     /// Every game, the most interesting first.
     func ordered(_ league: League?) -> [Game] {
-        Self.ordered(enabled.filter { league == nil || $0 == league }.flatMap { games[$0] ?? [] }, starred: settings.starredTeams)
+        let leagues = enabled.filter { league == nil || $0 == league }
+        let recent = Date().addingTimeInterval(-2 * 86400)   // no old results between match days
+        let games: [Game] = leagues.flatMap { self.games[$0] ?? [] }.filter { $0.state != .over || $0.start > recent }
+        return Self.ordered(games, starred: settings.starredTeams)
     }
 
     static func ordered(_ games: [Game], starred: [String]) -> [Game] {
-        func rank(_ g: Game) -> Int { g.state == .live ? 0 : g.state == .upcoming ? 2 : 4 }
-        return games.sorted {
-            let a = rank($0) + ($0.involves(starred) ? 0 : 1), b = rank($1) + ($1.involves(starred) ? 0 : 1)
-            return a != b ? a < b : $0.start != $1.start ? $0.start < $1.start : $0.id < $1.id
+        func rank(_ g: Game) -> Int {
+            let base = g.state == .live ? 0 : g.state == .upcoming ? 2 : 4
+            return base + (g.involves(starred) ? 0 : 1)
+        }
+        return games.sorted { x, y in
+            let a = rank(x), b = rank(y)
+            if a != b { return a < b }
+            if x.start != y.start { return x.start < y.start }
+            return x.id < y.id
         }
     }
 
@@ -138,7 +182,7 @@ final class ScoresService: ObservableObject {
         return delays.min()
     }
 
-    private func starred(in league: League) -> [String] { settings.starredTeams.filter { $0.hasPrefix(league.rawValue + ":") } }
+    private func starred(in league: League) -> [String] { settings.starredTeams.filter { $0.hasPrefix(league.teamPrefix) } }
 
     private func reschedule(refreshStale: Bool) {
         timer?.invalidate(); timer = nil
@@ -179,20 +223,77 @@ final class ScoresService: ObservableObject {
         URL(string: "https://site.api.espn.com/apis/site/v2/sports/\(league.path)/\(what)")!
     }
 
+    /// The match day under way, or else the next one, as the feed names it ("20270102"). Left to
+    /// itself the feed can stay on the last match day until close to the next kick-off.
+    static func matchDay(in days: [Date], now: Date) -> String? {
+        // Entries mark the start of a day in the US, where "tonight's" games run past midnight UTC.
+        days.first { $0.addingTimeInterval(86400) > now }.map(dayNames.string(from:))
+    }
+
     private func fetch(_ league: League) {
         loading.insert(league)
-        session.dataTask(with: Self.url(league, "scoreboard")) { [weak self] data, response, _ in
+        let day = Self.matchDay(in: calendar[league] ?? [], now: Date())
+        var c = URLComponents(url: Self.url(league, "scoreboard"), resolvingAgainstBaseURL: false)!
+        if let day { c.queryItems = [.init(name: "dates", value: day)] }
+        session.dataTask(with: c.url!) { [weak self] data, response, _ in
             let ok = (response as? HTTPURLResponse)?.statusCode == 200
-            let parsed = ok ? data.flatMap { Self.parse($0, league: league) } : nil
-            DispatchQueue.main.async { self?.received(parsed, for: league) }
+            let parsed = ok ? data.flatMap { Self.parseFeed($0, league: league) } : nil
+            DispatchQueue.main.async { self?.received(parsed, for: league, day: day) }
         }.resume()
     }
 
-    private func received(_ new: [Game]?, for league: League) {
+    /// Cups list only their rounds, so their match days come from the fixtures, a month at a time.
+    private func lookUpDays(_ league: League, months: [String]) {
+        guard let month = months.first else { return fetch(league) }   // none coming up: show what the feed has
+        loading.insert(league)
+        var c = URLComponents(url: Self.url(league, "scoreboard"), resolvingAgainstBaseURL: false)!
+        c.queryItems = [.init(name: "dates", value: month)]
+        session.dataTask(with: c.url!) { [weak self] data, _, _ in
+            let games = data.flatMap { Self.parse($0, league: league) }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.loading.remove(league)
+                guard self.running, self.enabled.contains(league) else { return }
+                guard let games else { self.lookedUp[league] = nil; return self.received(nil, for: league, day: nil) }
+                let days = Self.days(of: games)
+                if Self.matchDay(in: days, now: Date()) != nil {
+                    self.calendar[league] = days
+                    self.fetch(league)
+                } else {
+                    self.lookUpDays(league, months: Array(months.dropFirst()))
+                }
+            }
+        }.resume()
+    }
+
+    /// This month and the next two, as "202701".
+    static func months(from now: Date) -> [String] {
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(identifier: "UTC")!
+        return (0..<3).compactMap { utc.date(byAdding: .month, value: $0, to: now) }.map { String(dayNames.string(from: $0).prefix(6)) }
+    }
+
+    /// The match days (from 08:00 UTC, like the feed's own) these games fall on.
+    static func days(of games: [Game]) -> [Date] {
+        let offset = 8 * 3600.0
+        return Set(games.map { (($0.start.timeIntervalSince1970 - offset) / 86400).rounded(.down) }).sorted()
+            .map { Date(timeIntervalSince1970: $0 * 86400 + offset) }
+    }
+
+    private func received(_ feed: (games: [Game], days: [Date])?, for league: League, day: String?) {
         loading.remove(league)
         guard running, enabled.contains(league) else { return }
         let now = Date()
-        if let new {
+        if let feed, day == nil, !feed.days.isEmpty, Self.matchDay(in: feed.days, now: now) != nil {
+            calendar[league] = feed.days   // now ask for the right day
+            return fetch(league)
+        }
+        if feed != nil, day == nil, feed!.days.isEmpty, lookedUp[league].map({ now.timeIntervalSince($0) > 86400 }) ?? true {
+            lookedUp[league] = now
+            return lookUpDays(league, months: Self.months(from: now))
+        }
+        if let new = feed?.games {
+            if let days = feed?.days, !days.isEmpty { calendar[league] = days }
             // After a sleep or an outage the changes are old news: update without alerts.
             let recent = updated[league].map { now.timeIntervalSince($0) < 180 } ?? false
             let old = games[league] ?? []
@@ -222,7 +323,7 @@ final class ScoresService: ObservableObject {
         if new.state == .over { return old.state == .live && new.completed ? .final : nil }
         guard new.state == .live else { return nil }
         if old.state == .upcoming { return .start }
-        if new.league == .premierLeague {
+        if new.league.isFootball {
             if new.homeScore > old.homeScore { return .goal(home: true) }
             if new.awayScore > old.awayScore { return .goal(home: false) }
         }
@@ -249,10 +350,22 @@ final class ScoresService: ObservableObject {
         return f
     }()
 
-    static func parse(_ data: Data, league: League) -> [Game]? {
+    private static let dayNames: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "UTC")
+        f.dateFormat = "yyyyMMdd"
+        return f
+    }()
+
+    static func parse(_ data: Data, league: League) -> [Game]? { parseFeed(data, league: league)?.games }
+
+    static func parseFeed(_ data: Data, league: League) -> (games: [Game], days: [Date])? {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let events = json["events"] as? [[String: Any]] else { return nil }
-        return events.compactMap { event in
+        let days = ((json["leagues"] as? [[String: Any]])?.first?["calendar"] as? [Any] ?? [])
+            .compactMap { ($0 as? String).flatMap(dates.date(from:)) }.sorted()
+        let games: [Game] = events.compactMap { event in
             guard let id = event["id"] as? String,
                   let start = (event["date"] as? String).flatMap(dates.date(from:)),
                   let status = event["status"] as? [String: Any], let type = status["type"] as? [String: Any],
@@ -272,13 +385,17 @@ final class ScoresService: ObservableObject {
                                      period: (status["period"] as? NSNumber)?.intValue ?? 0,
                                      description: type["description"] as? String ?? ""))
         }
+        return (games, days)
     }
 
     static func text(league: League, state: Game.State, name: String, completed: Bool, clock: String, period: Int,
                      description: String) -> String {
         switch state {
         case .upcoming: return name == "STATUS_SCHEDULED" ? "" : description
-        case .over: return completed ? (league == .nba ? (period > 4 ? "Final OT" : "Final") : "FT") : description
+        case .over:
+            guard completed else { return description }
+            if league == .nba { return period > 4 ? "Final OT" : "Final" }
+            return name.hasSuffix("_PEN") ? "Pens" : name.hasSuffix("_AET") ? "AET" : "FT"
         case .live:
             if name == "STATUS_HALFTIME" { return league == .nba ? "Half" : "HT" }
             guard league == .nba else { return clock }
@@ -291,7 +408,7 @@ final class ScoresService: ObservableObject {
         guard let t = any as? [String: Any], let id = t["id"] as? String, let short = t["abbreviation"] as? String else { return nil }
         let logo = t["logoDark"] as? String ?? t["logo"] as? String
             ?? (t["logos"] as? [[String: Any]])?.first?["href"] as? String
-        return Team(id: "\(league.rawValue):\(id)", abbreviation: short, name: t["shortDisplayName"] as? String ?? short,
+        return Team(id: league.teamPrefix + id, abbreviation: short, name: t["shortDisplayName"] as? String ?? short,
                     logo: logo.flatMap(smallLogo), color: t["color"] as? String)
     }
 

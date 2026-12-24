@@ -200,8 +200,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settings.$scoresEnabled.removeDuplicates().sink { [weak self] on in
             on ? self?.scores.start() : self?.scores.stop()
         }.store(in: &bag)
-        settings.$starredTeams.combineLatest(settings.$scoresNBA, settings.$scoresPremierLeague).dropFirst()
-            .receive(on: RunLoop.main).sink { [weak self] _ in self?.scores.preferencesChanged() }.store(in: &bag)
+        settings.$starredTeams.map { _ in }.merge(with: settings.$scoresNBA.map { _ in }, settings.$scoresPremierLeague.map { _ in },
+                                                  settings.$scoresLaLiga.map { _ in }, settings.$scoresChampionsLeague.map { _ in })
+            .debounce(for: .milliseconds(50), scheduler: RunLoop.main).sink { [weak self] _ in self?.scores.preferencesChanged() }.store(in: &bag)
         settings.$weatherCity.combineLatest(settings.$weatherUnit).dropFirst()
             .debounce(for: .seconds(1), scheduler: RunLoop.main)
             .sink { [weak self] _ in self?.weather.refresh(force: true) }.store(in: &bag)
