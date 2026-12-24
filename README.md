@@ -11,6 +11,7 @@ A native SwiftUI + AppKit menu bar app that turns the notch into a live, interac
 | **Clipboard history** | Your last 30 text clips. Click one to copy it again. Content marked as a password or private is never stored. |
 | **Timer** | Preset and custom countdowns. The time stays beside the notch while it runs. |
 | **Mirror** | Camera preview. The camera turns off when the island closes. |
+| **Scores** | Live NBA and Premier League scores. Star a team and its live game sits beside the notch, with alerts for goals, breaks and final scores. The Scores tab lists every game. Off until turned on in Settings. |
 | **Live activities** | Volume, charging and low battery, camera or microphone in use, and Bluetooth devices connecting or disconnecting (AirPods, Beats, keyboards…). |
 | **Behaviour** | Opens on hover (adjustable delay) or click, collapses when the pointer leaves, has a pin to keep it open, haptics, island size fine-tuning (±2 pt, never smaller than the notch), Reduce Motion support, launch at login and a Settings window. |
 
@@ -31,5 +32,6 @@ The capsule icon in the menu bar opens Settings, shows or hides the island, and 
 - On Macs without a notch, the island hides while a full-screen app is showing so it doesn't cover tabs or toolbars.
 - On notched Macs, the island hides while a browser plays a video in full screen, and stays hidden if you pause. It recognises this from window positions and from the browser asking macOS to keep the display awake, so it needs no permission. It checks once a second, only while a browser is full screen.
 - Brightness alerts use the private DisplayServices framework, because macOS has no public one. If an update removes it, they stop appearing. macOS's own brightness display still shows. Keyboard-backlight changes aren't covered.
+- Scores come from ESPN's unofficial, undocumented scoreboard feed (Apple Sports has no public API), so they may stop working if it changes. It is asked for whole leagues, never starred teams, without cookies: every 15 s while a starred team plays, every 20 s while the Scores tab is open during a game, otherwise not until the next start time (or 3 hours). With no starred teams it is asked only while the tab is open.
 - Camera and microphone activity uses public device properties and needs no permission. macOS doesn't say publicly which app is using them.
 - At rest the only repeating check is the clipboard's change counter (every 1.5 s, paused during sleep), because macOS has no clipboard-changed event.

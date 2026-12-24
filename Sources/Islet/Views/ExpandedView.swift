@@ -16,6 +16,7 @@ struct ExpandedView: View {
                 case .clipboard: ClipboardTab()
                 case .timer: TimerTab()
                 case .mirror: MirrorTab()
+                case .scores: ScoresTab()
                 }
             }
             .id(vm.tab)

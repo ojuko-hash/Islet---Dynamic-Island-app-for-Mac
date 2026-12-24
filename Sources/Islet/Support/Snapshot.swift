@@ -8,7 +8,7 @@ import EventKit
         let settings = AppSettings.shared
         let media = NowPlayingService(), timer = TimerService(), battery = BatteryService()
         let calendar = CalendarService(), shelf = ShelfStore(), clipboard = ClipboardService(), camera = CameraManager()
-        let downloads = DownloadService(), weather = WeatherService()
+        let downloads = DownloadService(), weather = WeatherService(), scores = ScoresService()
         weather.preview(.init(temperature: 23.6, high: 27, low: 19, code: 2, isDay: true, place: "Lagos", unit: "°C"))
         media.preview(title: "Midnight Drive", artist: "The Night Shift", playing: true)
         let store = EKEventStore()
@@ -34,7 +34,7 @@ import EventKit
         clipboard.copyPreview(["npm run dev", "https://example.com/some/long/link", "Meeting notes: ship v1 on Friday"])
 
         func shot(_ name: String, _ configure: (NotchViewModel) -> Void) {
-            let vm = NotchViewModel(settings: settings, media: media, timer: timer, calendar: calendar, downloads: downloads)
+            let vm = NotchViewModel(settings: settings, media: media, timer: timer, calendar: calendar, downloads: downloads, scores: scores)
             vm.notchSize = CGSize(width: 179, height: 32)
             vm.hasPhysicalNotch = true
             configure(vm)
@@ -47,7 +47,7 @@ import EventKit
             .environmentObject(settings).environmentObject(media).environmentObject(timer)
             .environmentObject(battery).environmentObject(calendar).environmentObject(shelf)
             .environmentObject(clipboard).environmentObject(camera)
-            .environmentObject(downloads).environmentObject(weather)
+            .environmentObject(downloads).environmentObject(weather).environmentObject(scores)
             .environment(\.staticBars, true)
             let r = ImageRenderer(content: view)
             r.scale = 2
@@ -106,6 +106,35 @@ import EventKit
         shot("f-pomodoro") { _ in }
         shot("g-timer-pomodoro") { $0.state = .expanded; $0.tab = .timer }
         timer.pause(); timer.setMode(.timer)
+
+        // Scores (made-up games)
+        let nba = SelfTest.sampleGame(.nba, "PHX", "LAL", 101, 98, .live, "Q4 2:41"), pl = SelfTest.sampleGame(.premierLeague, "ARS", "CHE", 2, 1, .live, "67'")
+        settings.scoresEnabled = true
+        settings.starredTeams = [nba.home.id, pl.home.id]
+        scores.preview([nba, pl, SelfTest.sampleGame(.nba, "BOS", "NY", 0, 0, .upcoming, ""), SelfTest.sampleGame(.premierLeague, "LIV", "MNC", 3, 1, .over, "FT")], featured: nba)
+        shot("l-score-nba") { _ in }
+        shot("l-score-alert-end") { var g = nba; g.status = "End Q3"; g.paused = true; $0.hud = .score(g, .pause) }
+        shot("l-score-alert-final") { var g = nba; g.status = "Final OT"; $0.hud = .score(g, .final) }
+        shot("m-scores-tab") { $0.state = .expanded; $0.tab = .scores }
+        media.preview(title: "Midnight Drive", artist: "The Night Shift", playing: true)
+        shot("m-scores-tab-music") { $0.state = .expanded; $0.tab = .scores }
+        scores.preview([pl], featured: pl)
+        shot("l-score-pl") { _ in }
+        shot("l-score-goal-home") { $0.hud = .score(pl, .goal(home: true)) }
+        shot("l-score-goal-away") { $0.hud = .score(pl, .goal(home: false)) }
+        shot("l-score-kickoff") { $0.hud = .score(pl, .start) }
+        // The Settings window is AppKit-backed, so it needs a real (off-screen) window.
+        scores.loadTeams()
+        let host = NSHostingView(rootView: SettingsView(scores: scores).environmentObject(settings).frame(width: 480, height: 2300))
+        let window = NSWindow(contentRect: NSRect(x: -5000, y: 0, width: 480, height: 2300), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        RunLoop.main.run(until: Date().addingTimeInterval(2))
+        if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+            host.cacheDisplay(in: host.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/n-settings.png"))
+        }
+        settings.scoresEnabled = false; settings.starredTeams = []
 
         // Event rows on their own (the calendar list scrolls, which the renderer can't draw).
         let rows = VStack(alignment: .leading, spacing: 5) {

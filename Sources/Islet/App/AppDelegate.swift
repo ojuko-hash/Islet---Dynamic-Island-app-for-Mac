@@ -17,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let camera = CameraManager()
     let downloads = DownloadService()
     let weather = WeatherService()
+    let scores = ScoresService()
 
     private var vm: NotchViewModel!
     private var notch: NotchController!
@@ -25,7 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var bag = Set<AnyCancellable>()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        vm = NotchViewModel(settings: settings, media: media, timer: timer, calendar: calendar, downloads: downloads)
+        vm = NotchViewModel(settings: settings, media: media, timer: timer, calendar: calendar, downloads: downloads, scores: scores)
 
         let root = NotchRootView(vm: vm)
             .environmentObject(settings)
@@ -38,6 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .environmentObject(camera)
             .environmentObject(downloads)
             .environmentObject(weather)
+            .environmentObject(scores)
         notch = NotchController(vm: vm, rootView: AnyView(root))
 
         wireLiveActivities()
@@ -58,6 +60,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 .downloadDone(name: "report.pdf"), .capture(camera: true, mic: true), .timerDone]
             for (i, alert) in alerts.enumerated() {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5 + Double(i) * 1.6) { self.vm.showHUD(alert, duration: 1.7) }
+            }
+        }
+
+        // For design checks: `Islet -debugScores YES` plays the score alerts with the next Premier League fixture.
+        if UserDefaults.standard.bool(forKey: "debugScores") {
+            scores.watching = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+                guard var g = self.scores.ordered(.premierLeague).first else { return }
+                let steps: [(Int, Int, String, ScoresService.Moment)] = [
+                    (0, 0, "1'", .start), (1, 0, "23'", .goal(home: true)), (1, 0, "HT", .pause), (1, 1, "67'", .goal(home: false)), (1, 1, "FT", .final)]
+                for (i, s) in steps.enumerated() {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 3) {
+                        (g.homeScore, g.awayScore, g.status) = (s.0, s.1, s.2)
+                        self.vm.showHUD(.score(g, s.3), duration: 2.9)
+                    }
+                }
+                self.scores.watching = false
             }
         }
 
@@ -89,6 +108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.camera.stop()
                 self.vm.collapse()
                 self.clipboard.pause()
+                self.scores.pause()
             }.store(in: &bag)
         }
         for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
@@ -98,6 +118,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.battery.refresh()
                 self.calendar.updateMeetingAlert()
                 self.timer.resync()
+                self.scores.resume()
                 if self.settings.clipboardEnabled { self.clipboard.resume() }
                 if self.settings.mediaEnabled { self.media.refresh() }
                 if self.settings.weatherEnabled { self.weather.refresh() }
@@ -129,6 +150,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         shelf.drop.onEvent = { [weak self] event in
             guard let self, self.settings.airDropHUD else { return }
             self.vm.showHUD(.airDrop(event), duration: event == .sending ? 5 : 3.5)
+        }
+        scores.onMoment = { [weak self] game, moment in
+            guard let self, self.settings.scoreAlerts else { return }
+            var goal = false
+            if case .goal = moment { goal = true; Haptics.play(.levelChange) }
+            self.vm.showHUD(.score(game, moment), duration: goal ? 6 : 4.5)
         }
         capture.ownCameraInUse = { [weak self] in self?.camera.inUse ?? false }
         capture.onChange = { [weak self] camera, mic in
@@ -170,6 +197,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settings.$weatherEnabled.removeDuplicates().sink { [weak self] on in
             on ? self?.weather.start() : self?.weather.stop()
         }.store(in: &bag)
+        settings.$scoresEnabled.removeDuplicates().sink { [weak self] on in
+            on ? self?.scores.start() : self?.scores.stop()
+        }.store(in: &bag)
+        settings.$starredTeams.combineLatest(settings.$scoresNBA, settings.$scoresPremierLeague).dropFirst()
+            .receive(on: RunLoop.main).sink { [weak self] _ in self?.scores.preferencesChanged() }.store(in: &bag)
         settings.$weatherCity.combineLatest(settings.$weatherUnit).dropFirst()
             .debounce(for: .seconds(1), scheduler: RunLoop.main)
             .sink { [weak self] _ in self?.weather.refresh(force: true) }.store(in: &bag)
@@ -225,7 +257,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func showSettings() {
         if settingsWindow == nil {
-            let host = NSHostingController(rootView: SettingsView().environmentObject(settings))
+            let host = NSHostingController(rootView: SettingsView(scores: scores).environmentObject(settings).frame(height: 720))
             let window = NSWindow(contentViewController: host)
             window.title = "Islet Settings"
             window.styleMask = [.titled, .closable, .fullSizeContentView]

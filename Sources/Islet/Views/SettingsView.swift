@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct SettingsView: View {
+    let scores: ScoresService
     @EnvironmentObject var settings: AppSettings
 
     var body: some View {
@@ -102,6 +103,8 @@ struct SettingsView: View {
                 Text("From Open-Meteo. With your location, coordinates are rounded to about 1 km before they're sent; with a city, only the city name is sent.")
             }
 
+            ScoresSection(scores: scores)
+
             Section("Live activities") {
                 Toggle(isOn: $settings.volumeHUD) { Label("Volume changes", systemImage: "speaker.wave.2") }
                 Toggle(isOn: $settings.brightnessHUD) { Label("Brightness changes", systemImage: "sun.max") }
@@ -121,7 +124,7 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 480, height: 720)
+        .frame(width: 480)
     }
 }
 

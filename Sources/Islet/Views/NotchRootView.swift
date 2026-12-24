@@ -18,6 +18,7 @@ struct NotchRootView: View {
     @EnvironmentObject var media: NowPlayingService
     @EnvironmentObject var timer: TimerService
     @EnvironmentObject var shelf: ShelfStore
+    @EnvironmentObject var scores: ScoresService
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -145,6 +146,15 @@ struct NotchRootView: View {
                                  roomy: !vm.hasPhysicalNotch)
                     .transition(emerge)
             }
+        case .score:
+            if let game = scores.featured {
+                ScoreActivity(game: game, notchWidth: vm.notchSize.width, height: layout.size.height)
+                    .transition(emerge)
+            }
+        case .hud(.score(let game, let moment)):
+            ScoreAlert(game: game, moment: moment, notchWidth: vm.notchSize.width, height: layout.size.height)
+                .id("\(game.id) \(game.homeScore)-\(game.awayScore) \(game.status)")
+                .transition(emerge)
         case .hud(let kind):
             HUDActivity(kind: kind, notchWidth: vm.notchSize.width, height: layout.size.height)
                 .transition(emerge)
@@ -287,12 +297,13 @@ struct HUDActivity: View {
         case .capture(let camera, let mic):
             Text(camera || mic ? "In use" : "Off").font(.system(size: 11, weight: .semibold, design: .rounded))
                 .foregroundStyle(tint).lineLimit(1)
+        case .score: EmptyView()   // drawn by ScoreAlert
         }
     }
 
     private var symbol: String {
         switch kind {
-        case .volume, .brightness, .airDrop, .power, .lowBattery: return ""   // drawn by their own glyphs
+        case .volume, .brightness, .airDrop, .power, .lowBattery, .score: return ""   // drawn by their own glyphs
         case .bluetooth(_, _, let symbol): return symbol
         case .timerDone: return "timer"
         case .shelf: return "tray.and.arrow.down.fill"

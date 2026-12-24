@@ -4,7 +4,7 @@ import Combine
 enum NotchState { case collapsed, expanded }
 
 enum NotchTab: String, CaseIterable, Identifiable {
-    case home, shelf, clipboard, timer, mirror
+    case home, shelf, clipboard, timer, mirror, scores
     var id: String { rawValue }
     var symbol: String {
         switch self {
@@ -13,6 +13,7 @@ enum NotchTab: String, CaseIterable, Identifiable {
         case .clipboard: "doc.on.clipboard.fill"
         case .timer: "timer"
         case .mirror: "camera.fill"
+        case .scores: "sportscourt.fill"
         }
     }
     var title: String {
@@ -22,6 +23,7 @@ enum NotchTab: String, CaseIterable, Identifiable {
         case .clipboard: "Clipboard"
         case .timer: "Timer"
         case .mirror: "Mirror"
+        case .scores: "Scores"
         }
     }
 }
@@ -39,6 +41,7 @@ enum HUDKind: Equatable {
     case capture(camera: Bool, mic: Bool)
     case brightness(level: Float)
     case airDrop(AirDropService.Event)
+    case score(Game, ScoresService.Moment)
 
     var sideWidth: CGFloat {
         switch self {
@@ -49,13 +52,14 @@ enum HUDKind: Equatable {
         case .shelf: 44
         case .pomodoro: 80
         case .capture: 54
+        case .score: 100
         default: 48
         }
     }
 }
 
 struct NotchLayout: Equatable {
-    enum Mode: Equatable { case idle, expanded, media, timer, meeting, download, hud(HUDKind) }
+    enum Mode: Equatable { case idle, expanded, media, timer, meeting, download, score(League), hud(HUDKind) }
     var mode: Mode
     /// Size of the island body (without the top flares).
     var size: CGSize
@@ -92,6 +96,7 @@ final class NotchViewModel: ObservableObject {
         case .clipboard: 112
         case .timer: 114
         case .mirror: 124
+        case .scores: 108
         }
     }
 
@@ -114,19 +119,24 @@ final class NotchViewModel: ObservableObject {
     let timer: TimerService
     private var hudWork: DispatchWorkItem?
     private var lingerWork: DispatchWorkItem?
+    private var openedForGame = false
     private var lastLiveMode: NotchLayout.Mode = .idle
     private var bag = Set<AnyCancellable>()
 
     let calendar: CalendarService?
     let downloads: DownloadService?
+    let scores: ScoresService?
 
     init(settings: AppSettings, media: NowPlayingService, timer: TimerService,
-         calendar: CalendarService? = nil, downloads: DownloadService? = nil) {
+         calendar: CalendarService? = nil, downloads: DownloadService? = nil, scores: ScoresService? = nil) {
         self.settings = settings
         self.media = media
         self.timer = timer
         self.calendar = calendar
         self.downloads = downloads
+        self.scores = scores
+        scores?.$featured.map { $0?.id }.removeDuplicates()
+            .sink { [weak self] _ in self?.objectWillChange.send(); self?.activityChangedSoon() }.store(in: &bag)
         calendar?.$meetingAlert.map { $0?.calendarItemIdentifier }.removeDuplicates()
             .sink { [weak self] _ in self?.objectWillChange.send(); self?.activityChangedSoon() }.store(in: &bag)
         downloads?.$items.map(\.isEmpty).removeDuplicates()
@@ -147,6 +157,7 @@ final class NotchViewModel: ObservableObject {
         if let hud { return .hud(hud) }
         if settings.meetingAlerts, calendar?.meetingAlert != nil { return .meeting }
         if settings.downloadsEnabled, downloads?.isActive == true { return .download }
+        if settings.scoresEnabled, settings.scoresBesideNotch, let game = scores?.featured { return .score(game.league) }
         if settings.mediaEnabled, media.isPlaying { return .media }
         if settings.timerEnabled, timer.isActive { return .timer }
         return .idle
@@ -179,7 +190,7 @@ final class NotchViewModel: ObservableObject {
         case .media: return settings.mediaEnabled && media.info != nil   // player still has a track
         case .timer: return settings.timerEnabled
         case .hud: return true
-        case .idle, .expanded, .meeting, .download: return false
+        case .idle, .expanded, .meeting, .download, .score: return false
         }
     }
 
@@ -198,6 +209,7 @@ final class NotchViewModel: ObservableObject {
         case .media: return notchSize.height + (hasPhysicalNotch && settings.timerEnabled && timer.isActive ? 20 : -2)
         case .timer, .meeting: return 58
         case .download: return 50
+        case .score(let league): return league == .nba ? 56 : 46   // three digits, or one or two
         case .idle, .expanded: return 0
         }
     }
@@ -212,6 +224,7 @@ final class NotchViewModel: ObservableObject {
             case .clipboard: settings.clipboardEnabled
             case .timer: settings.timerEnabled
             case .mirror: settings.mirrorEnabled
+            case .scores: settings.scoresEnabled
             }
         }
     }
@@ -240,7 +253,15 @@ final class NotchViewModel: ObservableObject {
     }
 
     func expand(to tab: NotchTab? = nil) {
-        if let tab { self.tab = tab }
+        if let tab {
+            self.tab = tab
+        } else if state == .collapsed, case .score = liveMode() {
+            self.tab = .scores
+            openedForGame = true
+        } else if openedForGame, self.tab == .scores {
+            self.tab = .home   // the game that brought up Scores is over
+            openedForGame = false
+        }
         if !availableTabs.contains(self.tab) { self.tab = .home }
         hudWork?.cancel()
         hud = nil

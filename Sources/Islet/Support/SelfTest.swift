@@ -4,6 +4,13 @@ import AppKit
 /// `Islet --selftest-clipboard` exercises clipboard capture against a private pasteboard and a
 /// temporary folder (never the user's real clipboard or Desktop) and prints PASS/FAIL lines.
 enum SelfTest {
+    static func sampleGame(_ league: League, _ home: String, _ away: String, _ h: Int, _ a: Int, _ state: Game.State, _ status: String,
+                           start: Date = .now, paused: Bool = false) -> Game {
+        func team(_ t: String, _ color: String) -> Team { Team(id: "\(league.rawValue):\(t)", abbreviation: t, name: t, logo: nil, color: color) }
+        return Game(id: "\(home)-\(away)", league: league, start: start, state: state, completed: state == .over, paused: paused,
+                    home: team(home, "e20520"), away: team(away, "144992"), homeScore: h, awayScore: a, status: status)
+    }
+
     static func clipboard() -> Int32 {
         var failures = 0
         func check(_ name: String, _ ok: Bool) { print(ok ? "PASS" : "FAIL", "-", name); if !ok { failures += 1 } }
@@ -369,6 +376,66 @@ extension SelfTest {
         }.resume()
         _ = sem.wait(timeout: .now() + 15)
         check("live Open-Meteo request works (London: \(live.map { "\($0.temperatureText) \($0.summary)" } ?? "no data"))", live != nil)
+
+        // ── Scores
+        print("— Scores")
+        func feed(_ state: String, _ name: String, _ clock: String, _ period: Int, _ h: String, _ a: String, done: Bool = false) -> Data {
+            Data("""
+            {"events":[{"id":"1","date":"2026-12-24T00:30Z","status":{"displayClock":"\(clock)","period":\(period),"type":{"name":"\(name)","state":"\(state)","completed":\(done),"description":"Postponed"}},
+            "competitions":[{"competitors":[{"homeAway":"home","score":"\(h)","team":{"id":"1","abbreviation":"ATL","shortDisplayName":"Hawks","color":"c8102e","logo":"https://a.espncdn.com/i/teamlogos/nba/500/atl.png"}},
+            {"homeAway":"away","score":"\(a)","team":{"id":"8","abbreviation":"DET","shortDisplayName":"Pistons","logo":"http://example.com/x.png"}}]}]},{"id":"broken"}]}
+            """.utf8)
+        }
+        let g1 = ScoresService.parse(feed("in", "STATUS_IN_PROGRESS", "10:10", 2, "46", "41"), league: .nba)
+        check("a live game parses, and a broken entry is skipped",
+              g1?.count == 1 && g1?[0].status == "Q2 10:10" && g1?[0].homeScore == 46 && g1?[0].awayScore == 41 && g1?[0].home.id == "nba:1"
+              && g1?[0].start.formatted(.iso8601) == "2026-12-24T00:30:00Z")
+        check("logos only load from ESPN over https", g1?[0].home.logo?.host == "a.espncdn.com" && g1?[0].away.logo == nil)
+        check("breaks and results read well",
+              ScoresService.parse(feed("in", "STATUS_END_PERIOD", "0.0", 1, "1", "2"), league: .nba)?[0].status == "End Q1"
+              && ScoresService.parse(feed("in", "STATUS_HALFTIME", "45'", 1, "1", "2"), league: .premierLeague)?[0].status == "HT"
+              && ScoresService.parse(feed("post", "STATUS_FINAL", "0.0", 5, "1", "2", done: true), league: .nba)?[0].status == "Final OT"
+              && ScoresService.parse(feed("post", "STATUS_POSTPONED", "0'", 0, "0", "0"), league: .premierLeague)?[0].status == "Postponed")
+        check("nonsense isn't mistaken for scores", ScoresService.parse(Data("<html>".utf8), league: .nba) == nil)
+        func pl(_ h: Int, _ a: Int, _ st: Game.State = .live, paused: Bool = false, start: Date = .now) -> Game {
+            sampleGame(.premierLeague, "ARS", "CHE", h, a, st, "", start: start, paused: paused)
+        }
+        let hoops = sampleGame(.nba, "LAL", "BOS", 10, 8, .live, "Q1 5:00"), hoops2 = sampleGame(.nba, "LAL", "BOS", 13, 8, .live, "Q1 4:40")
+        let moment = ScoresService.moment
+        check("goals are announced for the right side", moment(pl(0, 0), pl(1, 0)) == .goal(home: true) && moment(pl(1, 0), pl(1, 1)) == .goal(home: false))
+        check("a goal ruled out isn't", moment(pl(1, 0), pl(0, 0)) == nil)
+        check("baskets aren't", moment(hoops, hoops2) == nil)
+        check("kick-off, half-time and full time are", moment(pl(0, 0, .upcoming), pl(0, 0)) == .start
+              && moment(pl(1, 0), pl(1, 0, paused: true)) == .pause && moment(pl(1, 0), pl(1, 0, .over)) == .final)
+        var abandoned = pl(0, 0, .over); abandoned.completed = false
+        check("an abandoned game isn't called final", moment(pl(0, 0), abandoned) == nil)
+        let clock = Date(), mine = ["epl:ARS"]
+        func wait(_ g: [Game], _ stars: [String], open: Bool = false) -> TimeInterval? { ScoresService.delay(games: g, starred: stars, watching: open, now: clock) }
+        check("a starred live game is checked every 15 s", wait([pl(0, 0)], mine) == 15)
+        check("before kick-off it sleeps until then", wait([pl(0, 0, .upcoming, start: clock + 3600)], mine) == 3600)
+        check("with no starred teams nothing is fetched", wait([pl(0, 0)], []) == nil)
+        check("an unstarred live game is only followed while the tab is open", wait([pl(0, 0)], ["epl:LIV"]) == 3 * 3600 && wait([pl(0, 0)], [], open: true) == 20)
+        check("starred live games come first", ScoresService.ordered([pl(0, 0, .over), hoops, pl(1, 1)], starred: mine).map(\.state) == [.live, .live, .over]
+              && ScoresService.ordered([hoops, pl(1, 1)], starred: mine).first?.league == .premierLeague)
+        let st = AppSettings.shared, svc = ScoresService(), wasOn = st.scoresEnabled
+        let gameVM = NotchViewModel(settings: st, media: NowPlayingService(), timer: TimerService(), scores: svc)
+        gameVM.hasPhysicalNotch = true; gameVM.notchSize = CGSize(width: 179, height: 32)
+        st.scoresEnabled = true; svc.preview([hoops], featured: hoops)
+        check("a live game sits beside the notch and opens on Scores", { gameVM.layout().mode == .score(.nba) && { gameVM.expand(); return gameVM.tab == .scores }() }())
+        gameVM.collapse(); svc.preview([], featured: nil); gameVM.expand()
+        check("afterwards the island opens on Home again", gameVM.tab == .home)
+        gameVM.collapse(); svc.preview([hoops], featured: hoops); st.scoresEnabled = false
+        check("turning scores off clears the notch", gameVM.layout().mode == .idle)
+        st.scoresEnabled = wasOn
+        for league in League.allCases {
+            var found: [Game]?
+            let done = DispatchSemaphore(value: 0)
+            URLSession.shared.dataTask(with: URL(string: "https://site.api.espn.com/apis/site/v2/sports/\(league.path)/scoreboard")!) { data, _, _ in
+                found = data.flatMap { ScoresService.parse($0, league: league) }; done.signal()
+            }.resume()
+            _ = done.wait(timeout: .now() + 15)
+            check("the live \(league.title) feed reads (\(found?.count ?? 0) games)", found != nil)
+        }
 
         print(failures == 0 ? "all passed" : "\(failures) failed")
         return failures == 0 ? 0 : 1

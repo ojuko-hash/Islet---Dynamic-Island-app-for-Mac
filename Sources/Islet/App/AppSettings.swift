@@ -59,6 +59,15 @@ final class AppSettings: ObservableObject {
     /// Empty = use this Mac's location.
     @Published var weatherCity: String { didSet { d.set(weatherCity, forKey: "weatherCity") } }
 
+    // Scores
+    @Published var scoresEnabled: Bool { didSet { d.set(scoresEnabled, forKey: "scoresEnabled") } }
+    @Published var scoresBesideNotch: Bool { didSet { d.set(scoresBesideNotch, forKey: "scoresBesideNotch") } }
+    @Published var scoreAlerts: Bool { didSet { d.set(scoreAlerts, forKey: "scoreAlerts") } }
+    @Published var scoresNBA: Bool { didSet { d.set(scoresNBA, forKey: "scoresNBA") } }
+    @Published var scoresPremierLeague: Bool { didSet { d.set(scoresPremierLeague, forKey: "scoresPremierLeague") } }
+    /// "nba:13" style ids; the first one playing gets the notch.
+    @Published var starredTeams: [String] { didSet { d.set(starredTeams, forKey: "starredTeams") } }
+
     @Published var launchAtLogin: Bool {
         didSet {
             guard launchAtLogin != oldValue else { return }
@@ -81,6 +90,7 @@ final class AppSettings: ObservableObject {
             "pomodoroFocus": 25.0, "pomodoroShortBreak": 5.0, "pomodoroLongBreak": 15.0,
             "pomodoroRounds": 4.0, "pomodoroAutoStart": true,
             "weatherEnabled": true, "weatherUnit": "auto", "weatherCity": "",
+            "scoresEnabled": false, "scoresBesideNotch": true, "scoreAlerts": true, "scoresNBA": true, "scoresPremierLeague": true,
         ])
         mediaEnabled = d.bool(forKey: "mediaEnabled")
         calendarEnabled = d.bool(forKey: "calendarEnabled")
@@ -116,6 +126,12 @@ final class AppSettings: ObservableObject {
         weatherEnabled = d.bool(forKey: "weatherEnabled")
         weatherUnit = d.string(forKey: "weatherUnit") ?? "auto"
         weatherCity = d.string(forKey: "weatherCity") ?? ""
+        scoresEnabled = d.bool(forKey: "scoresEnabled")
+        scoresBesideNotch = d.bool(forKey: "scoresBesideNotch")
+        scoreAlerts = d.bool(forKey: "scoreAlerts")
+        scoresNBA = d.bool(forKey: "scoresNBA")
+        scoresPremierLeague = d.bool(forKey: "scoresPremierLeague")
+        starredTeams = d.stringArray(forKey: "starredTeams") ?? []
         launchAtLogin = SMAppService.mainApp.status == .enabled
     }
 }
