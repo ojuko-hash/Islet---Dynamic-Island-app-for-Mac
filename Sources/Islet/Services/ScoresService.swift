@@ -157,6 +157,9 @@ final class ScoresService: ObservableObject {
         return Self.ordered(games, starred: settings.starredTeams)
     }
 
+    /// Every starred team's games, live ones first.
+    var starredGames: [Game] { ordered(nil).filter { $0.involves(settings.starredTeams) } }
+
     static func ordered(_ games: [Game], starred: [String]) -> [Game] {
         func rank(_ g: Game) -> Int {
             let base = g.state == .live ? 0 : g.state == .upcoming ? 2 : 4

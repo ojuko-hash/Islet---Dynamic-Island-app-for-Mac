@@ -439,6 +439,10 @@ extension SelfTest {
         gameVM.hasPhysicalNotch = true; gameVM.notchSize = CGSize(width: 179, height: 32)
         st.scoresEnabled = true; svc.preview([hoops], featured: hoops)
         check("a live game sits beside the notch and opens on Scores", { gameVM.layout().mode == .score(.nba) && { gameVM.expand(); return gameVM.tab == .scores }() }())
+        let wasStarred = st.starredTeams
+        st.starredTeams = ["nba:LAL"]; svc.preview([hoops, pl(1, 1)], featured: hoops)
+        check("the star filter lists only starred teams' games", svc.starredGames.map(\.id) == ["LAL-BOS"] && svc.ordered(nil).count == 2)
+        st.starredTeams = wasStarred
         gameVM.collapse(); svc.preview([], featured: nil); gameVM.expand()
         check("afterwards the island opens on Home again", gameVM.tab == .home)
         gameVM.collapse(); svc.preview([hoops], featured: hoops); st.scoresEnabled = false

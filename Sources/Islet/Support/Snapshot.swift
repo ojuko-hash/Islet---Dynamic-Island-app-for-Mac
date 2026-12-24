@@ -116,8 +116,6 @@ import EventKit
         shot("l-score-alert-end") { var g = nba; g.status = "End Q3"; g.paused = true; $0.hud = .score(g, .pause) }
         shot("l-score-alert-final") { var g = nba; g.status = "Final OT"; $0.hud = .score(g, .final) }
         shot("m-scores-tab") { $0.state = .expanded; $0.tab = .scores }
-        media.preview(title: "Midnight Drive", artist: "The Night Shift", playing: true)
-        shot("m-scores-tab-music") { $0.state = .expanded; $0.tab = .scores }
         scores.preview([pl], featured: pl)
         shot("l-score-pl") { _ in }
         shot("l-score-goal-home") { $0.hud = .score(pl, .goal(home: true)) }

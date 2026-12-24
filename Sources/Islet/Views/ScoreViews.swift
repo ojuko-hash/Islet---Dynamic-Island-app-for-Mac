@@ -162,20 +162,22 @@ private struct CelebratingLogo: View {
 struct ScoresTab: View {
     @EnvironmentObject var scores: ScoresService
     @EnvironmentObject var settings: AppSettings
-    @EnvironmentObject var media: NowPlayingService
+    /// nil shows the starred teams' games.
     @State private var league: League?
     @Environment(\.staticBars) private var still
 
     var body: some View {
-        let list = scores.ordered(league)
+        let list = league == nil ? scores.starredGames : scores.ordered(league)
         HStack(spacing: 10) {
-            if scores.enabled.count > 1 {
-                VStack(spacing: 1) { filter("All", nil); ForEach(scores.enabled) { filter($0.short, $0) } }
+            VStack(spacing: 1) {
+                filter(nil) { Image(systemName: "star.fill").font(.system(size: 9, weight: .bold)) }
+                    .help("Your teams").accessibilityLabel("Your teams")
+                ForEach(scores.enabled) { league in filter(league) { Text(league.short) }.help(league.title) }
             }
             if list.isEmpty {
                 VStack(spacing: 6) {
                     Image(systemName: scores.offline ? "wifi.slash" : "sportscourt").font(.system(size: 20))
-                    Text(scores.offline ? "Scores aren't available right now" : "No games to show").font(.system(size: 12, weight: .semibold))
+                    Text(emptyMessage).font(.system(size: 12, weight: .semibold))
                 }
                 .foregroundStyle(.white.opacity(0.6))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -184,9 +186,11 @@ struct ScoresTab: View {
             } else {
                 ScrollView(.horizontal, showsIndicators: false) { cards(list) }
             }
-            if settings.mediaEnabled, media.info != nil { MiniPlayer() }
         }
-        .onAppear { scores.watching = true }
+        .onAppear {
+            scores.watching = true
+            if settings.starredTeams.isEmpty { league = scores.enabled.first }   // somewhere to star a team from
+        }
         .onDisappear { scores.watching = false }
     }
 
@@ -194,10 +198,16 @@ struct ScoresTab: View {
         LazyHStack(spacing: 8) { ForEach(list) { GameCard(game: $0) } }
     }
 
-    private func filter(_ title: String, _ value: League?) -> some View {
+    private var emptyMessage: String {
+        if scores.offline { return "Scores aren't available right now" }
+        if league != nil { return "No games to show" }
+        return settings.starredTeams.isEmpty ? "Star a team to see its games here" : "No games coming up for your teams"
+    }
+
+    private func filter(_ value: League?, @ViewBuilder label: () -> some View) -> some View {
         Button { withAnimation(.easeOut(duration: 0.15)) { league = value } } label: {
-            Text(title).font(.system(size: 9.5, weight: .semibold, design: .rounded)).lineLimit(1).fixedSize()
-                .foregroundStyle(league == value ? .white : .white.opacity(0.5))
+            label().font(.system(size: 9.5, weight: .semibold, design: .rounded)).lineLimit(1).fixedSize()
+                .foregroundStyle(league == value ? (value == nil ? .yellow : .white) : .white.opacity(0.5))
                 .frame(width: 44, height: 17)
                 .background(Capsule().fill(Color.white.opacity(league == value ? 0.18 : 0)))
                 .contentShape(Capsule())
@@ -270,26 +280,6 @@ private struct TeamRow: View {
         .frame(height: 22)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
-    }
-}
-
-/// Music stays one hover away while a game has the notch.
-private struct MiniPlayer: View {
-    @EnvironmentObject var media: NowPlayingService
-
-    var body: some View {
-        VStack(spacing: 5) {
-            ArtworkThumb(size: 40, corner: 8)
-            HStack(spacing: 0) {
-                Button { media.togglePlayPause() } label: {
-                    Image(systemName: media.isPlaying ? "pause.fill" : "play.fill").font(.system(size: 12, weight: .bold))
-                }
-                .buttonStyle(IslandButtonStyle(size: 24)).help(media.isPlaying ? "Pause" : "Play")
-                Button { media.next() } label: { Image(systemName: "forward.fill").font(.system(size: 10, weight: .bold)) }
-                    .buttonStyle(IslandButtonStyle(size: 24)).help("Next")
-            }
-        }
-        .help(media.info?.title ?? "")
     }
 }
 
