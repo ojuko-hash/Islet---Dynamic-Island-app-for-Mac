@@ -148,8 +148,16 @@ struct NotchRootView: View {
             }
         case .score:
             if let game = scores.featured {
-                ScoreActivity(game: game, notchWidth: vm.notchSize.width, height: layout.size.height)
-                    .transition(emerge)
+                // When several starred teams play, one game rolls up and the next rolls in.
+                ZStack {
+                    ScoreActivity(game: game, notchWidth: vm.notchSize.width, height: layout.size.height)
+                        .id(game.id)
+                        .transition(reduceMotion ? .opacity : .asymmetric(
+                            insertion: .move(edge: .bottom).combined(with: .opacity),
+                            removal: .move(edge: .top).combined(with: .opacity)))
+                }
+                .animation(reduceMotion ? .easeInOut(duration: 0.18) : .spring(response: 0.5, dampingFraction: 0.85), value: game.id)
+                .transition(emerge)
             }
         case .hud(.score(let game, let moment)):
             ScoreAlert(game: game, moment: moment, notchWidth: vm.notchSize.width, height: layout.size.height)

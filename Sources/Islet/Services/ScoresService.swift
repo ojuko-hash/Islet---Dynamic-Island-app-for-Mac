@@ -75,7 +75,7 @@ final class ScoresService: ObservableObject {
     enum Moment: Equatable { case start, goal(home: Bool), pause, final }
 
     @Published private(set) var games: [League: [Game]] = [:]
-    /// The starred game to show beside the notch.
+    /// The starred game to show beside the notch. Several take turns.
     @Published private(set) var featured: Game?
     @Published private(set) var logos: [URL: NSImage] = [:]
     @Published private(set) var teams: [League: [Team]] = [:]
@@ -93,6 +93,8 @@ final class ScoresService: ObservableObject {
     /// Each competition's match days, from the feed.
     private var calendar: [League: [Date]] = [:]
     private var lookedUp: [League: Date] = [:]
+    private var playing: [Game] = []
+    private var rotation: Timer?
     private var due: [League: Date] = [:]
     private var updated: [League: Date] = [:]
     private var failures: [League: Int] = [:]
@@ -111,12 +113,16 @@ final class ScoresService: ObservableObject {
 
     func stop() {
         running = false
-        timer?.invalidate(); timer = nil
+        pause()
+        playing = []
         games = [:]; featured = nil; updated = [:]; due = [:]
     }
 
     /// Nothing is fetched while the display sleeps.
-    func pause() { timer?.invalidate(); timer = nil }
+    func pause() {
+        timer?.invalidate(); timer = nil
+        rotation?.invalidate(); rotation = nil
+    }
     func resume() { if running { pickFeatured(); reschedule(refreshStale: true) } }
 
     /// Stars or leagues changed in Settings or the tab.
@@ -306,6 +312,7 @@ final class ScoresService: ObservableObject {
             for game in new where game.involves(settings.starredTeams) {
                 guard let before = old.first(where: { $0.id == game.id }), let moment = Self.moment(from: before, to: game),
                       recent || (moment == .start && now.timeIntervalSince(game.start) < 900) else { continue }
+                stay(with: game)
                 onMoment?(game, moment)
             }
         } else {
@@ -335,9 +342,45 @@ final class ScoresService: ObservableObject {
         // A score that hasn't been confirmed for a few minutes is worse than none.
         let live = enabled.filter { updated[$0].map { now.timeIntervalSince($0) < 300 } ?? false }
             .flatMap { games[$0] ?? [] }.filter { $0.state == .live }
-        var pick: Game?
-        for team in settings.starredTeams where pick == nil { pick = live.first { $0.involves([team]) } }
-        if pick != featured { featured = pick }
+        let playing = Self.following(live, starred: settings.starredTeams)
+        // Keep showing the same game, with its new score, until its turn is over.
+        feature(playing.first { $0.id == featured?.id } ?? playing.first)
+        if playing.count > 1 {
+            if rotation == nil {
+                let t = Timer(timeInterval: Self.turn, repeats: true) { [weak self] _ in self?.showNextGame() }
+                t.tolerance = 1
+                RunLoop.main.add(t, forMode: .common)
+                rotation = t
+            }
+        } else {
+            rotation?.invalidate(); rotation = nil
+        }
+        self.playing = playing
+    }
+
+    /// How long each game keeps the notch when several starred teams are playing.
+    static let turn: TimeInterval = 10
+
+    /// Live games with a starred team, in the order the teams were starred.
+    static func following(_ live: [Game], starred: [String]) -> [Game] {
+        func order(_ g: Game) -> Int { starred.firstIndex { g.involves([$0]) } ?? .max }
+        return live.filter { $0.involves(starred) }.sorted { order($0) < order($1) }
+    }
+
+    static func next(after id: String?, in games: [Game]) -> Game? {
+        guard let i = games.firstIndex(where: { $0.id == id }) else { return games.first }
+        return games[(i + 1) % games.count]
+    }
+
+    private func showNextGame() { feature(Self.next(after: featured?.id, in: playing)) }
+
+    private func feature(_ game: Game?) { if game != featured { featured = game } }
+
+    /// Stay with a game that something just happened in, for a full turn.
+    private func stay(with game: Game) {
+        guard playing.contains(where: { $0.id == game.id }) else { return }
+        feature(game)
+        rotation?.fireDate = Date() + Self.turn
     }
 
     // MARK: Parsing

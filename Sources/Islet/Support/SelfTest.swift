@@ -423,6 +423,11 @@ extension SelfTest {
         check("between match days the next one is loaded", ScoresService.matchDay(in: days, now: days[0] + 3 * 86400) == "20270102")
         check("late games still belong to the night they started", ScoresService.matchDay(in: days, now: days[1] + 23 * 3600) == "20270102"
               && ScoresService.matchDay(in: days, now: days[1] + 25 * 3600) == "20270103" && ScoresService.matchDay(in: [], now: clock) == nil)
+        let two = ScoresService.following([hoops, pl(1, 1), sampleGame(.nba, "NY", "MIA", 1, 1, .live, "")], starred: ["football:ARS", "nba:BOS", "nba:LAL"])
+        check("several starred games take turns, in starred order", two.map(\.id) == ["ARS-CHE", "LAL-BOS"]
+              && ScoresService.next(after: "ARS-CHE", in: two)?.id == "LAL-BOS" && ScoresService.next(after: "LAL-BOS", in: two)?.id == "ARS-CHE")
+        check("one game stays put, and none shows nothing", ScoresService.next(after: "ARS-CHE", in: [two[0]])?.id == "ARS-CHE"
+              && ScoresService.next(after: "gone", in: two)?.id == "ARS-CHE" && ScoresService.next(after: nil, in: []) == nil)
         let st = AppSettings.shared, svc = ScoresService(), wasOn = st.scoresEnabled
         let gameVM = NotchViewModel(settings: st, media: NowPlayingService(), timer: TimerService(), scores: svc)
         gameVM.hasPhysicalNotch = true; gameVM.notchSize = CGSize(width: 179, height: 32)
