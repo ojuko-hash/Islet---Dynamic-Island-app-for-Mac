@@ -52,7 +52,7 @@ enum HUDKind: Equatable {
         case .shelf: 44
         case .pomodoro: 80
         case .capture: 54
-        case .score: 100
+        case .score(let game, let moment): ScoreAlert.sideWidth(game, moment)
         default: 48
         }
     }

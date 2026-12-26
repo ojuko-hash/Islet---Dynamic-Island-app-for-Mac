@@ -43,6 +43,29 @@ struct Team: Equatable, Identifiable {
     var color: String?      // "c8102e"
 }
 
+struct Goal: Equatable {
+    enum Kind { case open, penalty, own }
+    /// The side it counts for, which for an own goal isn't the scorer's.
+    var home: Bool
+    /// "Maddison"; empty until the feed knows.
+    var player: String
+    var kind = Kind.open
+
+    var label: String {
+        switch kind {
+        case .open: player
+        case .penalty: "\(player) (P)"
+        case .own: "\(player) (OG)"
+        }
+    }
+
+    /// "J. Maddison" → "Maddison"; single names stay as they are.
+    static func surname(_ short: String) -> String {
+        guard let dot = short.range(of: ". "), short.distance(from: short.startIndex, to: dot.lowerBound) <= 3 else { return short }
+        return String(short[dot.upperBound...])
+    }
+}
+
 struct Game: Equatable, Identifiable {
     enum State: String { case upcoming = "pre", live = "in", over = "post" }
     var id: String
@@ -59,6 +82,15 @@ struct Game: Equatable, Identifiable {
     var awayScore: Int
     /// "Q2 10:10", "67'", "HT", "FT", "Postponed". Empty for games that haven't started.
     var status: String
+    /// Football only, in the order they were scored.
+    var goals: [Goal] = []
+
+    /// Who scored a side's latest goal, or nil while the feed hasn't caught up with the score.
+    func latestGoal(home: Bool) -> Goal? {
+        let mine = goals.filter { $0.home == home }
+        guard mine.count == (home ? homeScore : awayScore), let goal = mine.last, !goal.player.isEmpty else { return nil }
+        return goal
+    }
 
     var first: (team: Team, score: Int) { league.homeFirst ? (home, homeScore) : (away, awayScore) }
     var second: (team: Team, score: Int) { league.homeFirst ? (away, awayScore) : (home, homeScore) }
@@ -72,7 +104,11 @@ struct Game: Equatable, Identifiable {
 /// a starred team is playing or the Scores tab is open; otherwise it sleeps until the next start time,
 /// and with no starred teams it doesn't ask at all.
 final class ScoresService: ObservableObject {
-    enum Moment: Equatable { case start, goal(home: Bool), pause, final }
+    enum Moment: Equatable {
+        case start, goal(home: Bool), pause, final
+        /// The name behind a goal that was announced without one.
+        case scorer(home: Bool)
+    }
 
     @Published private(set) var games: [League: [Game]] = [:]
     /// The starred game to show beside the notch. Several take turns.
@@ -94,6 +130,8 @@ final class ScoresService: ObservableObject {
     private var calendar: [League: [Date]] = [:]
     private var lookedUp: [League: Date] = [:]
     private var playing: [Game] = []
+    /// Goals whose scorer has been shown, so a hiccup in the feed can't announce one twice.
+    private var named = Set<String>()
     private var rotation: Timer?
     private var due: [League: Date] = [:]
     private var updated: [League: Date] = [:]
@@ -315,6 +353,14 @@ final class ScoresService: ObservableObject {
             for game in new where game.involves(settings.starredTeams) {
                 guard let before = old.first(where: { $0.id == game.id }), let moment = Self.moment(from: before, to: game),
                       recent || (moment == .start && now.timeIntervalSince(game.start) < 900) else { continue }
+                switch moment {
+                case .goal(let home), .scorer(let home):
+                    if game.latestGoal(home: home) != nil {
+                        let isNew = named.insert("\(game.id) \(home) \(home ? game.homeScore : game.awayScore)").inserted
+                        if case .scorer = moment, !isNew { continue }
+                    }
+                default: break
+                }
                 stay(with: game)
                 onMoment?(game, moment)
             }
@@ -336,6 +382,8 @@ final class ScoresService: ObservableObject {
         if new.league.isFootball {
             if new.homeScore > old.homeScore { return .goal(home: true) }
             if new.awayScore > old.awayScore { return .goal(home: false) }
+            for home in [true, false] where (home ? new.homeScore == old.homeScore : new.awayScore == old.awayScore)
+                && old.latestGoal(home: home) == nil && new.latestGoal(home: home) != nil { return .scorer(home: home) }
         }
         return new.paused && !old.paused ? .pause : nil
     }
@@ -416,7 +464,8 @@ final class ScoresService: ObservableObject {
                   let start = (event["date"] as? String).flatMap(dates.date(from:)),
                   let status = event["status"] as? [String: Any], let type = status["type"] as? [String: Any],
                   let state = (type["state"] as? String).flatMap(Game.State.init(rawValue:)),
-                  let sides = (event["competitions"] as? [[String: Any]])?.first?["competitors"] as? [[String: Any]],
+                  let competition = (event["competitions"] as? [[String: Any]])?.first,
+                  let sides = competition["competitors"] as? [[String: Any]],
                   let home = sides.first(where: { $0["homeAway"] as? String == "home" }),
                   let away = sides.first(where: { $0["homeAway"] as? String == "away" }),
                   let homeTeam = team(home["team"], league), let awayTeam = team(away["team"], league) else { return nil }
@@ -429,7 +478,8 @@ final class ScoresService: ObservableObject {
                         status: text(league: league, state: state, name: name, completed: completed,
                                      clock: status["displayClock"] as? String ?? "",
                                      period: (status["period"] as? NSNumber)?.intValue ?? 0,
-                                     description: type["description"] as? String ?? ""))
+                                     description: type["description"] as? String ?? ""),
+                        goals: league.isFootball ? goals(competition["details"], home: homeTeam, away: awayTeam, league) : [])
         }
         return (games, days)
     }
@@ -499,6 +549,19 @@ final class ScoresService: ObservableObject {
               let l = ((json["sports"] as? [[String: Any]])?.first?["leagues"] as? [[String: Any]])?.first,
               let list = l["teams"] as? [[String: Any]] else { return nil }
         return list.compactMap { team($0["team"], league) }.sorted { $0.name < $1.name }
+    }
+
+    private static func goals(_ any: Any?, home: Team, away: Team, _ league: League) -> [Goal] {
+        (any as? [[String: Any]] ?? []).compactMap { d in
+            guard d["scoringPlay"] as? Bool == true, d["shootout"] as? Bool != true,
+                  let id = (d["team"] as? [String: Any])?["id"] as? String else { return nil }
+            let side = league.teamPrefix + id
+            guard side == home.id || side == away.id else { return nil }
+            let who = (d["athletesInvolved"] as? [[String: Any]])?.first
+            let name = who?["shortName"] as? String ?? who?["displayName"] as? String ?? ""
+            return Goal(home: side == home.id, player: Goal.surname(name),
+                        kind: d["ownGoal"] as? Bool == true ? .own : d["penaltyKick"] as? Bool == true ? .penalty : .open)
+        }
     }
 
     /// Snapshots and tests only.

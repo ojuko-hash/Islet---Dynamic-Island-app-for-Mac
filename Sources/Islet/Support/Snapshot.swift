@@ -120,6 +120,10 @@ import EventKit
         shot("l-score-pl") { _ in }
         shot("l-score-goal-home") { $0.hud = .score(pl, .goal(home: true)) }
         shot("l-score-goal-away") { $0.hud = .score(pl, .goal(home: false)) }
+        for (i, name) in ["Maddison", "Calvert-Lewin", "Fernandez-Pardo (OG)"].enumerated() {
+            var g = pl; g.awayScore = 1; g.goals = [Goal(home: false, player: name)]
+            shot("l-score-scorer-\(i)") { $0.hud = .score(g, .scorer(home: false)) }
+        }
         shot("l-score-kickoff") { $0.hud = .score(pl, .start) }
         // The Settings window is AppKit-backed, so it needs a real (off-screen) window.
         scores.loadTeams()

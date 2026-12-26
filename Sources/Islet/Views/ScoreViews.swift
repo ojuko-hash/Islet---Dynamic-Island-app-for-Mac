@@ -76,11 +76,11 @@ struct ScoreAlert: View {
             HStack(spacing: 5) {
                 logo(a.team)
                 ScoreText(value: a.score).opacity(lost(a.score, b.score) ? 0.5 : 1)
-                if scorer == a.team { GoalText(tint: a.team.tint) }
+                if scorer == a.team { goalCall(a.team) }
             }
         } trailing: {
             HStack(spacing: 5) {
-                if scorer == b.team { GoalText(tint: b.team.tint) } else if scorer == nil {
+                if scorer == b.team { goalCall(b.team) } else if scorer == nil {
                     Text(headline).font(.system(size: 10, weight: .semibold, design: .rounded))
                         .foregroundStyle(moment == .final ? .green : .white.opacity(0.7)).lineLimit(1).fixedSize()
                 }
@@ -90,7 +90,28 @@ struct ScoreAlert: View {
         }
     }
 
-    private var scorer: Team? { if case .goal(let home) = moment { home ? game.home : game.away } else { nil } }
+    /// The side that scored.
+    private var scorer: Team? { Self.scoringHome(moment).map { $0 ? game.home : game.away } }
+    private static func scoringHome(_ moment: ScoresService.Moment) -> Bool? {
+        switch moment {
+        case .goal(let home), .scorer(let home): home
+        case .start, .pause, .final: nil
+        }
+    }
+
+    private func goalCall(_ team: Team) -> some View {
+        var justName = false
+        if case .scorer = moment { justName = true }
+        return GoalCall(name: Self.scoringHome(moment).flatMap { game.latestGoal(home: $0)?.label }, tint: team.tint, justName: justName)
+    }
+
+    /// Wide enough for the scorer's name, within reason: a longer one is scaled down.
+    static func sideWidth(_ game: Game, _ moment: ScoresService.Moment) -> CGFloat {
+        guard let home = scoringHome(moment), let name = game.latestGoal(home: home)?.label else { return 100 }
+        let score = home ? game.homeScore : game.awayScore
+        let text = (name as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12, weight: .bold)]).width
+        return min(max(100, (text + (score > 9 ? 60 : 52)).rounded(.up)), 152)
+    }
     private func lost(_ mine: Int, _ theirs: Int) -> Bool { moment == .final && mine < theirs }
 
     private var headline: String {
@@ -102,6 +123,35 @@ struct ScoreAlert: View {
 
     @ViewBuilder private func logo(_ team: Team) -> some View {
         if scorer == team { CelebratingLogo(team: team) } else { TeamLogo(team: team, size: 18) }
+    }
+}
+
+/// "GOAL", which then rolls up to show who scored it.
+private struct GoalCall: View {
+    let name: String?
+    let tint: Color
+    /// The goal was already called; this is only the name.
+    let justName: Bool
+    @State private var named = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack {
+            if let name, named || justName {
+                Text(name).font(.system(size: 12, weight: .bold, design: .rounded)).foregroundStyle(tint)
+                    .lineLimit(1).truncationMode(.middle).minimumScaleFactor(0.65)
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+            } else {
+                GoalText(tint: tint)
+                    .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(reduceMotion ? .easeInOut(duration: 0.18) : .spring(response: 0.45, dampingFraction: 0.8), value: named)
+        .task {
+            guard name != nil, !justName else { return }
+            try? await Task.sleep(for: .seconds(2.2))
+            named = true
+        }
     }
 }
 

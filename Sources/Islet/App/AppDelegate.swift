@@ -67,15 +67,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if UserDefaults.standard.bool(forKey: "debugScores") {
             scores.watching = true
             DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
-                guard var g = self.scores.ordered(.premierLeague).first else { return }
-                let steps: [(Int, Int, String, ScoresService.Moment)] = [
-                    (0, 0, "1'", .start), (1, 0, "23'", .goal(home: true)), (1, 0, "HT", .pause), (1, 1, "67'", .goal(home: false)), (1, 1, "FT", .final)]
-                for (i, s) in steps.enumerated() {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 3) {
-                        (g.homeScore, g.awayScore, g.status) = (s.0, s.1, s.2)
-                        self.vm.showHUD(.score(g, s.3), duration: 2.9)
-                    }
+                // A game with real goals, if there is one, goal by goal.
+                let list = self.scores.ordered(.premierLeague)
+                guard var g = list.first(where: { !$0.goals.isEmpty }) ?? list.first else { return }
+                let real = g.goals
+                (g.homeScore, g.awayScore, g.goals, g.status) = (0, 0, [], "1'")
+                var at = 0.0
+                func show(_ game: Game, _ moment: ScoresService.Moment, _ seconds: Double) {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + at) { self.vm.showHUD(.score(game, moment), duration: seconds - 0.1) }
+                    at += seconds
                 }
+                show(g, .start, 3)
+                for goal in real.isEmpty ? [Goal(home: true, player: ""), Goal(home: false, player: "")] : real {
+                    if goal.home { g.homeScore += 1 } else { g.awayScore += 1 }
+                    g.goals.append(goal)
+                    show(g, .goal(home: goal.home), 6)
+                }
+                g.status = "FT"
+                show(g, .final, 3)
                 self.scores.watching = false
             }
         }
@@ -153,9 +162,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         scores.onMoment = { [weak self] game, moment in
             guard let self, self.settings.scoreAlerts else { return }
-            var goal = false
-            if case .goal = moment { goal = true; Haptics.play(.levelChange) }
-            self.vm.showHUD(.score(game, moment), duration: goal ? 6 : 4.5)
+            var seconds = 4.5
+            if case .goal(let home) = moment {
+                Haptics.play(.levelChange)
+                seconds = game.latestGoal(home: home) == nil ? 6 : 7   // time to read the name too
+            }
+            self.vm.showHUD(.score(game, moment), duration: seconds)
         }
         capture.ownCameraInUse = { [weak self] in self?.camera.inUse ?? false }
         capture.onChange = { [weak self] camera, mic in

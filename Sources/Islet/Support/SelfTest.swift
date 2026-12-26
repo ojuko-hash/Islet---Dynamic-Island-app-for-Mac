@@ -442,6 +442,25 @@ extension SelfTest {
         check("baskets aren't", moment(hoops, hoops2) == nil)
         check("kick-off, half-time and full time are", moment(pl(0, 0, .upcoming), pl(0, 0)) == .start
               && moment(pl(1, 0), pl(1, 0, paused: true)) == .pause && moment(pl(1, 0), pl(1, 0, .over)) == .final)
+        func scored(_ g: Game, _ goals: Goal...) -> Game { var g = g; g.goals = goals; return g }
+        let saka = Goal(home: true, player: "Saka"), palmer = Goal(home: false, player: "Palmer", kind: .penalty)
+        check("a goal knows its scorer", scored(pl(1, 1), saka, palmer).latestGoal(home: false)?.label == "Palmer (P)")
+        check("an old scorer is never credited with a new goal", scored(pl(2, 0), saka).latestGoal(home: true) == nil)
+        check("a name that comes late is announced once it's known", moment(scored(pl(2, 0), saka), scored(pl(2, 0), saka, saka)) == .scorer(home: true)
+              && moment(scored(pl(2, 0), saka, saka), scored(pl(2, 0), saka, saka)) == nil)
+        check("a goal with its name is announced as a goal", moment(pl(0, 0), scored(pl(1, 0), saka)) == .goal(home: true))
+        check("surnames", ["J. Maddison", "D. Calvert-Lewin", "V. van Dijk", "Joelinton"].map(Goal.surname) == ["Maddison", "Calvert-Lewin", "van Dijk", "Joelinton"])
+        let details = """
+        {"events":[{"id":"1","date":"2026-12-26T12:30Z","status":{"displayClock":"30'","period":1,"type":{"name":"STATUS_FIRST_HALF","state":"in"}},
+        "competitions":[{"competitors":[{"homeAway":"home","score":"2","team":{"id":"362","abbreviation":"AVL"}},{"homeAway":"away","score":"0","team":{"id":"357","abbreviation":"LEE"}}],
+        "details":[{"scoringPlay":true,"team":{"id":"362"},"athletesInvolved":[{"shortName":"N. Jackson"}]},{"scoringPlay":false,"yellowCard":true,"team":{"id":"357"}},
+        {"scoringPlay":true,"ownGoal":true,"team":{"id":"362"},"athletesInvolved":[{"shortName":"I. Gruev"}]}]}]}]}
+        """
+        check("scorers are read from the feed, own goals for the right side",
+              ScoresService.parse(Data(details.utf8), league: .premierLeague)?.first?.goals.map(\.label) == ["Jackson", "Gruev (OG)"]
+              && ScoresService.parse(Data(details.utf8), league: .premierLeague)?.first?.latestGoal(home: true)?.kind == .own)
+        check("the island makes room for a long name, within reason", ScoreAlert.sideWidth(scored(pl(1, 0), saka), .goal(home: true)) == 100
+              && (101...152).contains(ScoreAlert.sideWidth(scored(pl(1, 0), Goal(home: true, player: "Calvert-Lewin")), .goal(home: true))))
         var abandoned = pl(0, 0, .over); abandoned.completed = false
         check("an abandoned game isn't called final", moment(pl(0, 0), abandoned) == nil)
         let clock = Date(), mine = ["football:ARS"]
