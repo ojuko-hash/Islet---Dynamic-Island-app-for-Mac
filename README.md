@@ -13,7 +13,7 @@ A native SwiftUI + AppKit menu bar app that turns the notch into a live, interac
 | **Mirror** | Camera preview. The camera turns off when the island closes. |
 | **Scores** | Live NBA, Premier League, La Liga and Champions League scores. Star a team and its live game sits beside the notch (several games take turns, 30 s each), with alerts for goals, breaks and final scores. The Scores tab opens on your teams, with every game a click away. Off until turned on in Settings. |
 | **Live activities** | Volume, charging and low battery, camera or microphone in use, and Bluetooth devices connecting or disconnecting (AirPods, Beats, keyboards…). |
-| **Behaviour** | Opens on hover (adjustable delay) or click, collapses when the pointer leaves, has a pin to keep it open, haptics, island size fine-tuning (±2 pt, never smaller than the notch), Reduce Motion support, launch at login and a Settings window. |
+| **Behaviour** | Opens on hover (adjustable delay) or click, on the tab used last, collapses when the pointer leaves, has a pin to keep it open, haptics, island size fine-tuning (±2 pt, never smaller than the notch), Reduce Motion support, launch at login and a Settings window. |
 
 ## Build & run
 Requires macOS 14+ and the Xcode Command Line Tools (not Xcode itself; `Scripts/sdk.sh` picks an SDK that works without it).

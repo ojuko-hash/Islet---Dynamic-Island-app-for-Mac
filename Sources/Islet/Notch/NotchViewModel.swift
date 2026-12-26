@@ -119,7 +119,6 @@ final class NotchViewModel: ObservableObject {
     let timer: TimerService
     private var hudWork: DispatchWorkItem?
     private var lingerWork: DispatchWorkItem?
-    private var openedForGame = false
     private var lastLiveMode: NotchLayout.Mode = .idle
     private var bag = Set<AnyCancellable>()
 
@@ -253,15 +252,7 @@ final class NotchViewModel: ObservableObject {
     }
 
     func expand(to tab: NotchTab? = nil) {
-        if let tab {
-            self.tab = tab
-        } else if state == .collapsed, case .score = liveMode() {
-            self.tab = .scores
-            openedForGame = true
-        } else if openedForGame, self.tab == .scores {
-            self.tab = .home   // the game that brought up Scores is over
-            openedForGame = false
-        }
+        if let tab { self.tab = tab }   // otherwise it opens on the tab used last, whatever is beside the notch
         if !availableTabs.contains(self.tab) { self.tab = .home }
         hudWork?.cancel()
         hud = nil

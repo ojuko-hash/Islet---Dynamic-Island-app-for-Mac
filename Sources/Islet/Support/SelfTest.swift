@@ -467,13 +467,15 @@ extension SelfTest {
         let gameVM = NotchViewModel(settings: st, media: NowPlayingService(), timer: TimerService(), scores: svc)
         gameVM.hasPhysicalNotch = true; gameVM.notchSize = CGSize(width: 179, height: 32)
         st.scoresEnabled = true; svc.preview([hoops], featured: hoops)
-        check("a live game sits beside the notch and opens on Scores", { gameVM.layout().mode == .score(.nba) && { gameVM.expand(); return gameVM.tab == .scores }() }())
+        check("a live game sits beside the notch", gameVM.layout().mode == .score(.nba))
+        gameVM.expand()
+        check("opening the island during a game doesn't jump to Scores", gameVM.tab == .home)
+        gameVM.tab = .timer; gameVM.collapse(); gameVM.expand()
+        check("it opens on the tab used last", gameVM.tab == .timer && gameVM.isExpanded)
         let wasStarred = st.starredTeams
         st.starredTeams = ["nba:LAL"]; svc.preview([hoops, pl(1, 1)], featured: hoops)
         check("the star filter lists only starred teams' games", svc.starredGames.map(\.id) == ["LAL-BOS"] && svc.ordered(nil).count == 2)
         st.starredTeams = wasStarred
-        gameVM.collapse(); svc.preview([], featured: nil); gameVM.expand()
-        check("afterwards the island opens on Home again", gameVM.tab == .home)
         gameVM.collapse(); svc.preview([hoops], featured: hoops); st.scoresEnabled = false
         check("turning scores off clears the notch", gameVM.layout().mode == .idle)
         st.scoresEnabled = wasOn
