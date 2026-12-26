@@ -508,11 +508,12 @@ final class ScoresService: ObservableObject {
                     logo: logo.flatMap(smallLogo), color: t["color"] as? String)
     }
 
-    /// ESPN's resizer turns a 500-pixel logo into one the size the island needs.
+    /// ESPN's resizer turns a 500-pixel logo into one the size the island needs. The island is black,
+    /// so this asks for the version made for dark backgrounds.
     static func smallLogo(_ address: String) -> URL? {
         guard let url = URL(string: address), url.scheme == "https", url.host == "a.espncdn.com" else { return nil }
         var c = URLComponents(string: "https://a.espncdn.com/combiner/i")!
-        c.queryItems = [.init(name: "img", value: url.path), .init(name: "w", value: "80"), .init(name: "h", value: "80")]
+        c.queryItems = [.init(name: "img", value: url.path.replacingOccurrences(of: "/500/", with: "/500-dark/")), .init(name: "w", value: "80"), .init(name: "h", value: "80")]
         return c.url
     }
 
@@ -520,16 +521,33 @@ final class ScoresService: ObservableObject {
         for url in Set(games.flatMap { [$0.home.logo, $0.away.logo] }.compactMap { $0 })
         where logos[url] == nil && !loadingLogos.contains(url) {
             loadingLogos.insert(url)
-            var request = URLRequest(url: url)
-            request.cachePolicy = .returnCacheDataElseLoad   // logos don't change
-            session.dataTask(with: request) { [weak self] data, _, _ in
-                let image = data.flatMap(NSImage.init(data:))
-                DispatchQueue.main.async {
-                    self?.loadingLogos.remove(url)
-                    if let image { self?.logos[url] = image }
-                }
-            }.resume()
+            loadLogo(from: url) { [weak self] image in
+                if let image { return self?.finish(url, image) ?? () }
+                // A few clubs have no dark version.
+                guard let normal = Self.normalLogo(url) else { return self?.finish(url, nil) ?? () }
+                self?.loadLogo(from: normal) { self?.finish(url, $0) }
+            }
         }
+    }
+
+    static func normalLogo(_ url: URL) -> URL? {
+        let s = url.absoluteString
+        return s.contains("/500-dark/") ? URL(string: s.replacingOccurrences(of: "/500-dark/", with: "/500/")) : nil
+    }
+
+    private func finish(_ url: URL, _ image: NSImage?) {
+        loadingLogos.remove(url)
+        if let image { logos[url] = image }
+    }
+
+    private func loadLogo(from url: URL, then: @escaping (NSImage?) -> Void) {
+        var request = URLRequest(url: url)
+        request.cachePolicy = .returnCacheDataElseLoad   // logos don't change
+        session.dataTask(with: request) { data, response, _ in
+            let ok = (response as? HTTPURLResponse)?.statusCode == 200
+            let image = ok ? data.flatMap(NSImage.init(data:)) : nil
+            DispatchQueue.main.async { then(image) }
+        }.resume()
     }
 
     /// The full team lists, for Settings.

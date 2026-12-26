@@ -425,6 +425,9 @@ extension SelfTest {
         check("a live game parses, and a broken entry is skipped",
               g1?.count == 1 && g1?[0].status == "Q2 10:10" && g1?[0].homeScore == 46 && g1?[0].awayScore == 41 && g1?[0].home.id == "nba:1"
               && g1?[0].start.formatted(.iso8601) == "2026-12-24T00:30:00Z")
+        let crest = ScoresService.smallLogo("https://a.espncdn.com/i/teamlogos/soccer/500/367.png")
+        check("crests are the ones for dark backgrounds, with the normal one to fall back on", crest?.absoluteString.contains("/500-dark/367.png") == true
+              && crest.flatMap(ScoresService.normalLogo)?.absoluteString.contains("/500/367.png") == true)
         check("logos only load from ESPN over https", g1?[0].home.logo?.host == "a.espncdn.com" && g1?[0].away.logo == nil)
         check("breaks and results read well",
               ScoresService.parse(feed("in", "STATUS_END_PERIOD", "0.0", 1, "1", "2"), league: .nba)?[0].status == "End Q1"
