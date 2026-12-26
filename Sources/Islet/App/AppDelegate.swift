@@ -89,6 +89,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
+        // `Islet -debugGoal BHA-3` replays Brighton's third goal of the day.
+        if let parts = UserDefaults.standard.string(forKey: "debugGoal")?.split(separator: "-"), parts.count == 2, let n = Int(parts[1]), n > 0 {
+            scores.watching = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+                self.scores.watching = false
+                guard var g = self.scores.ordered(nil).first(where: { !$0.goals.isEmpty && [$0.home.abbreviation, $0.away.abbreviation].contains(String(parts[0])) }) else { return }
+                let home = g.home.abbreviation == parts[0]
+                let mine = g.goals.indices.filter { g.goals[$0].home == home }
+                guard mine.count >= n else { return }
+                g.goals = Array(g.goals[...mine[n - 1]])
+                g.homeScore = g.goals.filter(\.home).count
+                g.awayScore = g.goals.count - g.homeScore
+                self.scores.onMoment?(g, .goal(home: home))
+            }
+        }
+
         // For design checks: `Islet -debugOpen timer` opens that tab and keeps it open.
         if let tab = UserDefaults.standard.string(forKey: "debugOpen").flatMap(NotchTab.init(rawValue:)) {
             vm.pinned = true
