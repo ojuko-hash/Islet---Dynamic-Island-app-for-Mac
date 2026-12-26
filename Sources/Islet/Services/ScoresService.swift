@@ -82,6 +82,14 @@ struct Game: Equatable, Identifiable {
     var awayScore: Int
     /// "Q2 10:10", "67'", "HT", "FT", "Postponed". Empty for games that haven't started.
     var status: String
+
+    /// The match time as the island shows it, a line each: ["67'"], ["45+2'"], ["HT"], ["Q2", "10:10"].
+    var clock: [String] {
+        guard state == .live, !status.isEmpty else { return [] }
+        if league.isFootball { return [status.replacingOccurrences(of: "'+", with: "+")] }
+        return status.split(separator: " ", maxSplits: 1).map(String.init)
+    }
+
     /// Football only, in the order they were scored.
     var goals: [Goal] = []
 

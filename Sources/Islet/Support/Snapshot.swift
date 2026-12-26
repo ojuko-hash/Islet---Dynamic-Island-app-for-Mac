@@ -118,6 +118,13 @@ import EventKit
         shot("m-scores-tab") { $0.state = .expanded; $0.tab = .scores }
         scores.preview([pl], featured: pl)
         shot("l-score-pl") { _ in }
+        for (i, time) in ["8'", "45'+2'", "HT"].enumerated() {
+            var g = pl; g.status = time; scores.preview([g], featured: g); shot("l-score-time-\(i)") { _ in }
+        }
+        for (i, time) in ["Q4 10:41", "End Q3", "Half"].enumerated() {
+            var g = nba; g.status = time; scores.preview([g], featured: g); shot("l-score-time-nba-\(i)") { _ in }
+        }
+        scores.preview([pl], featured: pl)
         shot("l-score-goal-home") { $0.hud = .score(pl, .goal(home: true)) }
         shot("l-score-goal-away") { $0.hud = .score(pl, .goal(home: false)) }
         for (i, name) in ["Maddison", "Calvert-Lewin", "Fernandez-Pardo (OG)"].enumerated() {

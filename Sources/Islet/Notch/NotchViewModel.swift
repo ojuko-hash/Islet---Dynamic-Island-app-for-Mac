@@ -134,7 +134,7 @@ final class NotchViewModel: ObservableObject {
         self.calendar = calendar
         self.downloads = downloads
         self.scores = scores
-        scores?.$featured.map { $0?.id }.removeDuplicates()
+        scores?.$featured.map { g in g.map { "\($0.id) \(ScoreActivity.sideWidth($0))" } }.removeDuplicates()
             .sink { [weak self] _ in self?.objectWillChange.send(); self?.activityChangedSoon() }.store(in: &bag)
         calendar?.$meetingAlert.map { $0?.calendarItemIdentifier }.removeDuplicates()
             .sink { [weak self] _ in self?.objectWillChange.send(); self?.activityChangedSoon() }.store(in: &bag)
@@ -208,7 +208,7 @@ final class NotchViewModel: ObservableObject {
         case .media: return notchSize.height + (hasPhysicalNotch && settings.timerEnabled && timer.isActive ? 20 : -2)
         case .timer, .meeting: return 58
         case .download: return 50
-        case .score(let league): return league == .nba ? 56 : 46   // three digits, or one or two
+        case .score: return scores?.featured.map(ScoreActivity.sideWidth) ?? 0
         case .idle, .expanded: return 0
         }
     }

@@ -56,10 +56,38 @@ struct ScoreActivity: View {
         SideActivity(notchWidth: notchWidth, height: height) {
             HStack(spacing: 4) { TeamLogo(team: a.team, size: 18); ScoreText(value: a.score) }
         } trailing: {
-            HStack(spacing: 4) { ScoreText(value: b.score); TeamLogo(team: b.team, size: 18) }
+            HStack(spacing: 4) {
+                MatchClock(lines: game.clock).padding(.trailing, 1)
+                ScoreText(value: b.score)
+                TeamLogo(team: b.team, size: 18)
+            }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(a.team.name) \(a.score), \(b.team.name) \(b.score), \(game.status)")
+    }
+}
+
+extension ScoreActivity {
+    /// Room for the logo, the score and the match time. In steps, so the island keeps still as the clock runs.
+    static func sideWidth(_ game: Game) -> CGFloat {
+        let clock = game.clock
+        guard let longest = clock.map(\.count).max() else { return game.league.isFootball ? 46 : 56 }
+        if !game.league.isFootball { return 84 }   // three-digit scores
+        return longest <= 3 ? 64 : 76              // "67'", or "45+2'"
+    }
+}
+
+/// How far a live game is, small and quiet beside the score.
+private struct MatchClock: View {
+    let lines: [String]
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: -1) {
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in Text(line) }
+        }
+        .font(.system(size: lines.count > 1 ? 8.5 : 10, weight: .semibold, design: .rounded).monospacedDigit())
+        .foregroundStyle(.white.opacity(0.65))
+        .lineLimit(1).fixedSize()
     }
 }
 

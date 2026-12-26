@@ -445,6 +445,12 @@ extension SelfTest {
         check("baskets aren't", moment(hoops, hoops2) == nil)
         check("kick-off, half-time and full time are", moment(pl(0, 0, .upcoming), pl(0, 0)) == .start
               && moment(pl(1, 0), pl(1, 0, paused: true)) == .pause && moment(pl(1, 0), pl(1, 0, .over)) == .final)
+        func at(_ status: String, _ league: League = .premierLeague, _ state: Game.State = .live) -> Game { sampleGame(league, "ARS", "CHE", 0, 0, state, status) }
+        check("the match time is short enough for the notch", at("67'").clock == ["67'"] && at("45'+2'").clock == ["45+2'"] && at("HT").clock == ["HT"]
+              && at("Q2 10:10", .nba).clock == ["Q2", "10:10"] && at("Half", .nba).clock == ["Half"] && at("End Q1", .nba).clock == ["End", "Q1"])
+        check("only live games have one", at("FT", .premierLeague, .over).clock.isEmpty && at("", .nba, .upcoming).clock.isEmpty)
+        check("the island only grows for stoppage time", ScoreActivity.sideWidth(at("9'")) == ScoreActivity.sideWidth(at("89'"))
+              && ScoreActivity.sideWidth(at("90'+4'")) > ScoreActivity.sideWidth(at("89'")))
         func scored(_ g: Game, _ goals: Goal...) -> Game { var g = g; g.goals = goals; return g }
         let saka = Goal(home: true, player: "Saka"), palmer = Goal(home: false, player: "Palmer", kind: .penalty)
         check("a goal knows its scorer", scored(pl(1, 1), saka, palmer).latestGoal(home: false)?.label == "Palmer (P)")
