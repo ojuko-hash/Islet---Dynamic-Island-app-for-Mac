@@ -8,7 +8,7 @@ when each score was first seen to a log. Only times are compared; nothing is sen
   time-scores.py --summary FILE               compare the two feeds from a log
   time-scores.py --check                      ask each feed once and show how the games match up
 """
-import argparse, datetime as dt, gzip, json, statistics, sys, threading, time, urllib.request
+import argparse, datetime as dt, gzip, json, re, statistics, subprocess, sys, threading, time, urllib.request
 
 ESPN = "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?dates="
 FPL = "https://fantasy.premierleague.com/api/"
@@ -95,6 +95,25 @@ def watch(log, until):
         time.sleep(max(0, EVERY - (time.time() - now)))
 
 
+def sleeps(since):
+    """When the Mac was asleep, from the system's power log. Closing the lid sleeps it whatever we ask."""
+    try:
+        text = subprocess.run(["pmset", "-g", "log"], capture_output=True, text=True, errors="replace", timeout=60).stdout
+    except (OSError, subprocess.SubprocessError):
+        print("(couldn't read the power log, so goals during sleep aren't filtered out)")
+        return []
+    out, began = [], None
+    for m in re.finditer(r"^(\S+ \S+ [+-]\d{4}) (Sleep|Wake|DarkWake)\s+\t(.*)$", text, re.M):
+        t = dt.datetime.strptime(m[1], "%Y-%m-%d %H:%M:%S %z").timestamp()
+        if m[2] == "Sleep" and "Entering Sleep" in m[3]:
+            began = began or t
+        elif m[2] != "Sleep" and began:
+            if t >= since:
+                out.append((began, t))
+            began = None
+    return out
+
+
 def summary(log):
     first, errors = {}, {"espn": 0, "fpl": 0}
     for line in open(log):
@@ -107,11 +126,17 @@ def summary(log):
     for (game, score), t in first.items():
         for feed, when in t.items():
             start[(feed, game)] = min(start.get((feed, game), when), when)
-    leads = []
+    asleep = sleeps(min(start.values()) if start else 0)
+    leads, skipped = [], 0
     for (game, score), t in sorted(first.items(), key=lambda x: min(x[1].values())):
         if score == "0-0" or any(start[(f, game)] == w for f, w in t.items()):
             continue
         clock = dt.datetime.fromtimestamp(min(t.values())).strftime("%H:%M:%S")
+        # Asleep just before or between the two sightings: the times only say when the Mac woke.
+        if any(a <= max(t.values()) and b >= min(t.values()) - 3 * EVERY for a, b in asleep):
+            skipped += 1
+            print(f"{clock}  {game} {score}: not counted, the Mac was asleep around then")
+            continue
         if len(t) < 2:
             print(f"{clock}  {game} {score}: only {next(iter(t))} showed it")
             continue
@@ -119,7 +144,7 @@ def summary(log):
         leads.append(lead)
         who = "together" if abs(lead) < 3 else f"{'Premier League' if lead > 0 else 'ESPN'} first by {abs(lead):.0f} s"
         print(f"{clock}  {game} {score}: {who}")
-    print(f"\n{len(leads)} goals timed; errors: ESPN {errors['espn']}, Premier League {errors['fpl']}")
+    print(f"\n{len(leads)} goals timed, {skipped} not counted (asleep); errors: ESPN {errors['espn']}, Premier League {errors['fpl']}")
     if leads:
         m = statistics.median(leads)
         print("typical difference:", "none" if abs(m) < 3 else f"{'Premier League' if m > 0 else 'ESPN'} {abs(m):.0f} s faster")
