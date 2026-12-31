@@ -25,6 +25,8 @@ Requires macOS 14+ and the Xcode Command Line Tools (not Xcode itself; `Scripts/
 
 The capsule icon in the menu bar opens Settings, shows or hides the island, and quits the app.
 
+`Scripts/test.sh` runs the self-tests and renders every state of the island. It uses a copy of the app with its own settings, so yours aren't touched. The scores test reads the live feeds, so it needs a connection.
+
 ## Notes
 - The app is ad-hoc signed. macOS may ask again for Calendar, Bluetooth and Camera permission after each rebuild.
 - Since macOS 15.4, Now Playing data is only available to Apple-signed processes. Islet loads a small helper library (`Helper/IsletMediaHelper.m`) into `/usr/bin/perl` to read it. That includes the cover art players supply, such as YouTube Music's cover in Brave, Chrome or Safari. It waits for change notifications rather than polling. If the helper can't load, Islet falls back to an osascript bridge, which can't read browser cover art.
@@ -35,3 +37,10 @@ The capsule icon in the menu bar opens Settings, shows or hides the island, and 
 - Scores come from ESPN's unofficial, undocumented scoreboard feed (Apple Sports has no public API), so they may stop working if it changes. It is asked for whole leagues, never starred teams, without cookies: every 15 s while a starred team plays, every 20 s while the Scores tab is open during a game, otherwise not until the next start time (or 3 hours). With no starred teams it is asked only while the tab is open.
 - Camera and microphone activity uses public device properties and needs no permission. macOS doesn't say publicly which app is using them.
 - At rest the only repeating check is the clipboard's change counter (every 1.5 s, paused during sleep), because macOS has no clipboard-changed event.
+
+## License
+Copyright (C) 2026 Ojuko Oluwabamise
+
+Islet is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. It comes with no warranty. See [LICENSE](LICENSE).
+
+Islet is an independent project, not affiliated with or endorsed by Apple, ESPN, Brave, or any league or club. Names and logos belong to their owners; team logos are loaded from ESPN when needed and aren't part of this repository.

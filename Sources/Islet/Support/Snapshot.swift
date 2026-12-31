@@ -9,7 +9,7 @@ import EventKit
         let media = NowPlayingService(), timer = TimerService(), battery = BatteryService()
         let calendar = CalendarService(), shelf = ShelfStore(), clipboard = ClipboardService(), camera = CameraManager()
         let downloads = DownloadService(), weather = WeatherService(), scores = ScoresService()
-        weather.preview(.init(temperature: 23.6, high: 27, low: 19, code: 2, isDay: true, place: "Lagos", unit: "°C"))
+        weather.preview(.init(temperature: 23.6, high: 27, low: 19, code: 2, isDay: true, place: "London", unit: "°C"))
         media.preview(title: "Midnight Drive", artist: "The Night Shift", playing: true)
         let store = EKEventStore()
         func event(_ title: String, dayOffset: Int, hour: Int, minutes: Int = 60) -> EKEvent {

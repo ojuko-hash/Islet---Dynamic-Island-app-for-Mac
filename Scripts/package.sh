@@ -71,7 +71,7 @@ fi
 echo "→ Zipping the source"
 SRC="$DIST/Islet-$VERSION-source.zip"
 rm -f "$SRC"
-zip -qr "$SRC" Package.swift build.sh README.md Sources Helper Resources Scripts Packaging -x "*.DS_Store"
+zip -qr "$SRC" Package.swift build.sh README.md LICENSE Sources Helper Resources Scripts Packaging -x "*.DS_Store"
 
 echo
 echo "✓ $DMG ($(du -h "$DMG" | cut -f1 | xargs))"
