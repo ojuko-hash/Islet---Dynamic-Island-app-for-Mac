@@ -20,14 +20,18 @@ DIST=dist
 STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
 
-echo "→ Building for Apple Silicon";  swift build -c release --triple arm64-apple-macosx14.0
-echo "→ Building for Intel";          swift build -c release --triple x86_64-apple-macosx14.0
+# Each gets its own folder: Swift's newer build system would put both in the same place.
+build() { swift build -c release --triple "$1-apple-macosx14.0" --scratch-path ".build/package-$1" "${@:2}"; }
+echo "→ Building for Apple Silicon and Intel"
+build arm64 & ARM=$!
+build x86_64 & INTEL=$!
+wait $ARM; wait $INTEL
 
 APP="$STAGE/dmg/Islet.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 lipo -create \
-  .build/arm64-apple-macosx/release/Islet \
-  .build/x86_64-apple-macosx/release/Islet \
+  "$(build arm64 --show-bin-path)/Islet" \
+  "$(build x86_64 --show-bin-path)/Islet" \
   -output "$APP/Contents/MacOS/Islet"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 

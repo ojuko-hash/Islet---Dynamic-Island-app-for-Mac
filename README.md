@@ -15,6 +15,12 @@ A native SwiftUI + AppKit menu bar app that turns the notch into a live, interac
 | **Live activities** | Volume, charging and low battery, camera or microphone in use, and Bluetooth devices connecting or disconnecting (AirPods, Beats, keyboards…). |
 | **Behaviour** | Opens on hover (adjustable delay) or click, on the tab used last, collapses when the pointer leaves, has a pin to keep it open, haptics, island size fine-tuning (±2 pt, never smaller than the notch), Reduce Motion support, launch at login and a Settings window. |
 
+## Install
+1. Download the `.dmg` from the [latest release](https://github.com/ojuko-hash/Islet/releases/latest), open it and drag Islet to Applications.
+2. Open Islet. Because it isn't notarized by Apple, macOS blocks it the first time: click Done, then go to System Settings > Privacy & Security, scroll down to the message about Islet and click Open Anyway.
+
+Needs macOS 14 or later, on Apple Silicon or Intel. To avoid the warning, build it yourself as below.
+
 ## Build & run
 Requires macOS 14+ and the Xcode Command Line Tools (not Xcode itself; `Scripts/sdk.sh` picks an SDK that works without it).
 
